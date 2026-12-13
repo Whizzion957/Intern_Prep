@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { getLoginPath } from '../utils/loginReturn';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
 
 const api = axios.create({
     baseURL: API_URL,
@@ -9,6 +10,11 @@ const api = axios.create({
 
 // Add auth token to requests
 api.interceptors.request.use((config) => {
+    if (config.data && !(config.data instanceof FormData) && new Blob([JSON.stringify(config.data)]).size > 4 * 1024 * 1024) {
+        const error = new Error('Submission exceeds 4 MB. Reduce image sizes and try again.');
+        error.response = { status: 413, data: { message: error.message } };
+        throw error;
+    }
     const token = localStorage.getItem('token');
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -20,11 +26,12 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        const isLoginRequest = error.config?.url === '/auth/google';
+        const authRequest = ['/auth/google', '/auth/me', '/auth/logout'].includes(error.config?.url);
 
-        if (error.response?.status === 401 && !isLoginRequest) {
+        if (error.response?.status === 401 && !authRequest) {
             localStorage.removeItem('token');
-            window.location.href = '/login';
+            const { pathname, search, hash } = window.location;
+            if (pathname !== '/login') window.location.href = getLoginPath(`${pathname}${search}${hash}`);
         }
 
         // Account not allowed by the access rules (set in Admin Panel)
@@ -37,7 +44,9 @@ api.interceptors.response.use(
             if (error.response.data.year) {
                 params.set('year', error.response.data.year);
             }
-            window.location.href = `/beta-restricted?${params}`;
+            if (window.location.pathname !== '/beta-restricted') {
+                window.location.href = `/beta-restricted?${params}`;
+            }
         }
 
         return Promise.reject(error);
@@ -52,14 +61,16 @@ export const publicAPI = {
 // Auth API
 export const authAPI = {
     googleLogin: (credential) => api.post('/auth/google', { credential }),
-    getMe: () => api.get('/auth/me'),
+    channeliLoginUrl: (next) => api.getUri({ url: '/auth/channeli/start', params: { next } }),
+    getMe: (signal) => api.get('/auth/me', { signal }),
     logout: () => api.post('/auth/logout'),
 };
 
 // Company API
 export const companyAPI = {
-    getAll: (search = '', page = 1) => api.get(`/companies?search=${search}&page=${page}`),
-    getById: (id) => api.get(`/companies/${id}`),
+    getCatalogue: signal => api.get('/companies/catalogue', { signal }),
+    getAll: (search = '', page = 1, signal) => api.get('/companies', { params: { search, page }, signal }),
+    getById: (id, signal) => api.get(`/companies/${id}`, { signal }),
     create: (formData) => api.post('/companies', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
     }),
@@ -67,6 +78,9 @@ export const companyAPI = {
         headers: { 'Content-Type': 'multipart/form-data' },
     }),
     updateDetails: (id, data) => api.put(`/companies/${id}/details`, data),
+    createPlacement: (id, role) => api.post(`/companies/${id}/placement-roles`, role),
+    updatePlacement: (id, roleId, role) => api.put(`/companies/${id}/placement-roles/${roleId}`, role),
+    deletePlacement: (id, roleId) => api.delete(`/companies/${id}/placement-roles/${roleId}`),
     getBranches: () => api.get('/companies/branches'),
 };
 
@@ -78,9 +92,23 @@ export const companyTipAPI = {
     deleteTip: (tipId) => api.delete(`/companies/tips/${tipId}`),
 };
 
-// Question API
+// Shared placement OAs
+export const assessmentAPI = {
+    list: (company, season, signal) => api.get('/assessments', { params: { company, season }, signal }),
+    get: (id, signal) => api.get('/assessments/' + id, { signal }),
+    create: data => api.post('/assessments', data),
+    confirm: (id, results) => api.put('/assessments/' + id + '/participation', { results }),
+    withdraw: id => api.delete('/assessments/' + id + '/participation'),
+    add: (id, body) => api.post('/assessments/' + id + '/items', { body }),
+    edit: (id, item, body) => api.patch('/assessments/' + id + '/items/' + item, { body }),
+    transfer: (id, item, identifier) => api.put('/assessments/' + id + '/items/' + item + '/transfer', { identifier }),
+    reply: (id, item, body) => api.post('/assessments/' + id + '/items/' + item + '/solutions', { body }),
+    editReply: (id, reply, body) => api.patch('/assessments/' + id + '/solutions/' + reply, { body }),
+};
+
 export const questionAPI = {
-    getAll: (params) => api.get('/questions', { params }),
+    placementFilters: (params, signal) => api.get('/questions/placement-filters', { params, signal }),
+    getAll: (params, signal) => api.get('/questions', { params, signal }),
     getById: (id) => api.get(`/questions/${id}`),
     create: (data) => api.post('/questions', data),
     update: (id, data) => api.put(`/questions/${id}`, data),
@@ -90,7 +118,7 @@ export const questionAPI = {
     getVisited: () => api.get('/questions/user/visited'),
     // My submissions
     getMySubmissions: () => api.get('/questions/user/my-submissions'),
-    getMySubmissionsCount: () => api.get('/questions/user/my-submissions-count'),
+    getMySubmissionsCount: (params, signal) => api.get('/questions/user/my-submissions-count', { params, signal }),
     // Rate limits
     getRateLimits: () => api.get('/questions/user/rate-limits'),
     // Admin: transfer ownership
@@ -125,6 +153,13 @@ export const logsAPI = {
     getLogStats: () => api.get('/logs/stats'),
     getActions: () => api.get('/logs/actions'),
     getLog: (id) => api.get(`/logs/${id}`),
+};
+
+export const reportAPI = {
+    create: body => api.post('/reports', body),
+    list: (inbox, params, signal) => api.get(inbox ? '/reports' : '/reports/mine', { params, signal }),
+    pending: () => api.get('/reports/pending'),
+    update: (id, body) => api.patch('/reports/' + id, body),
 };
 
 export default api;

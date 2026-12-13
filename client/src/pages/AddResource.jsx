@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { getTrack, withTrack } from '../utils/tracks';
 import { RichTextEditor } from '../components';
 import { resourceAPI } from '../services/api';
 import './AddResource.css';
 
 const AddResource = () => {
-    const { user } = useAuth();
     const navigate = useNavigate();
+    const track = getTrack(useLocation());
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [categories, setCategories] = useState([]);
@@ -65,7 +65,7 @@ const AddResource = () => {
             };
 
             await resourceAPI.create(data);
-            navigate('/resources?submitted=true');
+            navigate(withTrack('/resources?submitted=true', track));
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to add resource');
         } finally {

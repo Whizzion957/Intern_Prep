@@ -1,0 +1,121 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const { once } = require('node:events');
+const { MongoMemoryServer } = require('mongodb-memory-server-core');
+const mongoose = require('mongoose');
+const { runBackup, restoreBackup, listBackups, COLLECTIONS_TO_BACKUP } = require('../services/backup');
+
+// Never read .env or connect to the deployment during this test.
+Object.assign(process.env, {
+    NODE_ENV: 'test', JWT_SECRET: randomBytes(32).toString('hex'),
+    SUPER_ADMIN_EMAILS: '', SUPER_ADMIN_ENROLLMENT: '23999999',
+    CLIENT_URL: 'http://localhost:5173', CHANNELI_CLIENT_ID: 'fixture',
+    CHANNELI_CLIENT_SECRET: 'fixture', CHANNELI_REDIRECT_URI: 'http://localhost/api/auth/channeli/callback',
+});
+for (const key of ['CRON_SECRET', 'MONGODB_URI', 'MONGO_URI', 'BACKUP_MONGO_URI', 'REDIS_URL']) delete process.env[key];
+
+test('release rehearsal with isolated MongoDB and simulated identity providers', async t => {
+    const mongo = await MongoMemoryServer.create({ binary: { version: '7.0.24' } });
+    let server;
+    t.after(async () => {
+        if (server) await new Promise(resolve => server.close(resolve));
+        await mongoose.disconnect();
+        await mongo.stop();
+    });
+    const source = mongo.getUri('sandbox');
+    await mongoose.connect(source);
+    const email = 'student@cs.iitr.ac.in';
+    const identity = { email, sub: 'student', hd: 'cs.iitr.ac.in', email_verified: true, name: 'Student 23999999' };
+    require('../services/googleAuth').verifyGoogleIdToken = async token => ({ ...identity, ...JSON.parse(token) });
+    require('../services/channeliAuth').fetchProfile = async () => ({ email, fullName: 'Student', enrollmentNumber: '23000001' });
+    const app = require('../index');
+    const { Company, UG_BRANCHES } = require('../models/Company');
+    const User = require('../models/User');
+    await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+    assert.deepEqual(Object.values(mongoose.models).map(m => m.collection.name)
+        .filter(name => name !== 'oauthstates').sort(), [...COLLECTIONS_TO_BACKUP].sort());
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const url = 'http://127.0.0.1:' + server.address().port + '/api';
+    async function request(path, status, token, data, method = data ? 'POST' : 'GET') {
+        const response = await fetch(url + path, {
+            method, body: JSON.stringify(data),
+            headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+        });
+        const body = await response.text();
+        if (status) assert.equal(response.status, status, path + ' ' + body.slice(0, 140));
+        if (!status) return response.status;
+        return response.headers.get('content-type')?.includes('application/json') ? JSON.parse(body) : null;
+    }
+    const login = (fields, status = 200) => request('/auth/google', status, null, { credential: JSON.stringify(fields) });
+    await request('/health', 200);
+    await request('/backup/daily', 401, 'undefined', {});
+    await request('/questions', 413, null, { data: 'x'.repeat(4 * 1024 * 1024) });
+    await login({ email_verified: false }, 403);
+    const { user, token } = await login({});
+    assert.equal(user.role, 'user');
+    assert.equal(user.enrollmentNumber, undefined);
+    assert.equal(user.googleSubject, undefined);
+    assert.equal((await login({})).user._id, user._id);
+    await login({ sub: 'another' }, 409);
+    await login({ email: 'someone@cs.iitr.ac.in' }, 409);
+    const start = await fetch(url + '/auth/channeli/start?next=/companies', { redirect: 'manual' });
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const callback = () => fetch(url + '/auth/channeli/callback?code=test&state=' + state, {
+        redirect: 'manual', headers: { cookie: start.headers.get('set-cookie').split(';')[0] },
+    });
+    const result = await callback();
+    assert.equal(result.headers.get('location'), process.env.CLIENT_URL + '/companies');
+    assert.match(result.headers.get('set-cookie'), /token=/);
+    assert.match((await callback()).headers.get('location'), /channeliError/);
+    assert.equal((await request('/auth/me', 200, token)).enrollmentSource, 'channeli');
+    const other = await login({ email: 'other@cs.iitr.ac.in', sub: 'other', name: 'Other' });
+    const company = await Company.create({
+        name: 'Fixture', addedBy: user._id,
+        placementRoles: [{ season: 2026, roleName: 'Analyst', totalCTC: 1200000, hiringFor: { ug: [UG_BRANCHES[0]] } }],
+    });
+    const key = String(company.placementRoles[0]._id);
+    const roles = [{ key, name: 'Analyst' }];
+    const set = await request('/assessments', 201, token, {
+        company: company.id, season: 2026, roles, label: 'Set A', body: '<p>First problem</p>',
+    });
+    const path = '/assessments/' + set._id;
+    const add = () => request(path + '/items', null, other.token, { body: 'Second problem' });
+    assert.deepEqual((await Promise.all([add(), add()])).sort(), [201, 409]);
+    await request(path + '/participation', 204, other.token, { results: [] }, 'PUT');
+    const details = await request(path, 200, token);
+    assert.equal(details.assessment.items[1].author._id, other.user._id);
+    const item = path + '/items/' + details.assessment.items[1]._id;
+    await request(item + '/solutions', 201, token, { body: 'Example solution' });
+    await request(item + '/transfer', 403, token, { identifier: email }, 'PUT');
+    await User.updateOne({ _id: user._id }, { role: 'admin' });
+    await request(item + '/transfer', 204, token, { identifier: email }, 'PUT');
+    await request('/questions', 201, token, { company: company.id, track: 'placement',
+        placement: { season: 2026, roles, rounds: [
+            { stage: 'OA', type: 'oa', roleKeys: [key], assessmentId: set._id },
+            { stage: 'Interview', type: 'interview', roleKeys: [key], question: 'Interview problem' },
+        ] },
+    });
+    await request('/reports', 201, other.token, { title: 'Sample bug', description: 'Check this page',
+        type: 'Website bug', path: '/companies', requestId: 'a'.repeat(32) });
+
+    await mongoose.connection.db.collection('resources').insertMany(
+        Array.from({ length: 18 }, () => ({ data: 'x'.repeat(1024 * 1024) })));
+    const archive = mongo.getUri('archive');
+    const target = mongo.getUri('restored');
+    const backup = await runBackup(source, archive, 'release');
+    assert.equal((await listBackups(archive)).length, 1);
+    assert.equal(backup.stats.questions, 2);
+    assert.equal(backup.stats.assessmentparticipations, 1);
+    assert.equal(backup.stats.assessmentsolutions, 1);
+    assert.equal(backup.stats.reports, 1);
+    assert.equal(backup.stats.resources, 18);
+    assert.deepEqual((await restoreBackup(archive, target, backup.id)).restored, backup.stats);
+    await assert.rejects(restoreBackup(archive, target, backup.id), /fresh database/);
+    const restored = mongoose.connection.useDb('restored').db;
+    for (const [name, total] of Object.entries(backup.stats)) {
+        assert.equal(await restored.collection(name).countDocuments(), total);
+    }
+    assert.equal((await restored.collection('users').findOne({ email })).googleSubject, 'student');
+});

@@ -1,8 +1,11 @@
+const { validateLinks, ownedFilter, ownedSubmissions } = require('../services/assessments');
+const { experienceFields, reportMissingRoles } = require('../services/placementExperience');
 const Question = require('../models/Question');
 const { Company } = require('../models/Company');
 const User = require('../models/User');
 const mongoose = require('mongoose');
 const { logQuestion, logAdmin } = require('../services/activityLogger');
+const { isQuestionTrack, TRACK_REQUIRED } = require('../services/questionTracks');
 
 // @desc    Get all questions with search, filter, and sort
 // @route   GET /api/questions
@@ -13,6 +16,7 @@ const getQuestions = async (req, res) => {
             search,
             company,
             type,
+            track,
             year,
             sortBy = 'createdAt',
             sortOrder = 'desc',
@@ -22,6 +26,11 @@ const getQuestions = async (req, res) => {
 
         let query = {};
 
+        if (track !== undefined) {
+            if (!isQuestionTrack(track)) return res.status(400).json({ message: TRACK_REQUIRED });
+            query.track = track;
+        }
+
         // Filter by company ID
         if (company) {
             query.company = new mongoose.Types.ObjectId(company);
@@ -29,7 +38,31 @@ const getQuestions = async (req, res) => {
 
         // Filter by type
         if (type) {
-            query.type = type;
+            // A shared set appears once in OA results. Its linked interviews remain personal posts.
+            query.$or = [
+                { type, placement: { $exists: false } },
+                { 'placement.rounds': { $elemMatch: { type, assessmentId: { $exists: false } } } },
+            ];
+        }
+
+        if (req.query.season) query['placement.season'] = Number(req.query.season);
+        if (typeof req.query.role === 'string' && req.query.role) {
+            query['placement.roles.name'] = req.query.role;
+            // Combined filters must match a round actually taken for this role.
+            if (type) {
+                const roleKey = { $arrayElemAt: [
+                    { $ifNull: ['$placement.roles.key', []] },
+                    { $indexOfArray: [{ $ifNull: ['$placement.roles.name', []] }, { $literal: req.query.role }] },
+                ] };
+                query.$expr = { $anyElementTrue: [{ $map: {
+                    input: { $ifNull: ['$placement.rounds', []] }, as: 'round',
+                    in: { $and: [
+                        { $eq: ['$$round.type', { $literal: type }] },
+                        { $eq: [{ $type: '$$round.assessmentId' }, 'missing'] },
+                        { $in: [roleKey, '$$round.roleKeys'] },
+                    ] },
+                } }] };
+            }
         }
 
         // Filter by year
@@ -75,6 +108,11 @@ const getQuestions = async (req, res) => {
                         { 'company.name': searchRegex },
                         { 'owner.fullName': searchRegex },
                         { question: searchRegex },
+                        { 'assessment.label': searchRegex },
+                        { 'assessment.items.body': searchRegex },
+                        { 'placement.rounds.question': searchRegex },
+                        { 'placement.rounds.stage': searchRegex },
+                        { 'placement.roles.name': searchRegex },
                         { suggestions: searchRegex },
                         { 'owner.enrollmentNumber': searchRegex },
                     ],
@@ -98,7 +136,7 @@ const getQuestions = async (req, res) => {
                                 {
                                     case: {
                                         $or: [
-                                            { $regexMatch: { input: '$question', regex: search, options: 'i' } },
+                                            { $regexMatch: { input: { $ifNull: ['$question', ''] }, regex: search, options: 'i' } },
                                             { $regexMatch: { input: { $ifNull: ['$suggestions', ''] }, regex: search, options: 'i' } }
                                         ]
                                     },
@@ -140,10 +178,20 @@ const getQuestions = async (req, res) => {
             $project: {
                 _id: 1,
                 type: 1,
+                track: 1,
                 otherType: 1,
                 month: 1,
                 year: 1,
-                question: 1,
+                question: { $ifNull: ['$question', { $arrayElemAt: ['$assessment.items.body', 0] },
+                    { $arrayElemAt: ['$placement.rounds.question', 0] }] },
+                'assessment.label': 1,
+                'assessment.duration': 1,
+                itemCount: { $size: { $ifNull: ['$assessment.items', []] } },
+                'placement.roles': 1,
+                'placement.season': 1,
+                'placement.rounds.type': 1,
+                'placement.rounds.stage': 1,
+                'placement.rounds.assessmentId': 1,
                 suggestions: 1,
                 questionNumber: 1,
                 submittedBy: 1,
@@ -180,6 +228,7 @@ const getQuestions = async (req, res) => {
 const getQuestion = async (req, res) => {
     try {
         const question = await Question.findById(req.params.id)
+            .select('-assessment.items -assessment.slug')
             .populate('company', 'name logo')
             .populate('submittedBy', 'fullName enrollmentNumber branch displayPicture');
 
@@ -199,13 +248,19 @@ const getQuestion = async (req, res) => {
 // @access  Private
 const createQuestion = async (req, res) => {
     try {
-        const { company, type, otherType, month, year, question, suggestions } = req.body;
+        const { company, type, track, otherType, month, year, question, suggestions } = req.body;
+        if (!isQuestionTrack(track)) return res.status(400).json({ message: TRACK_REQUIRED });
 
         // Validate company exists
         const companyExists = await Company.findById(company);
         if (!companyExists) {
             return res.status(400).json({ message: 'Company not found' });
         }
+
+        const fields = track === 'placement' ? experienceFields(req.body.placement, companyExists) : {};
+        if (fields.error) return res.status(400).json({ message: fields.error });
+        const linkError = await validateLinks(fields, companyExists);
+        if (linkError) return res.status(400).json({ message: linkError });
 
         // Auto-generate question number for this company
         const lastQuestion = await Question.findOne({ company })
@@ -219,12 +274,15 @@ const createQuestion = async (req, res) => {
             company,
             questionNumber,
             type,
+            track,
             otherType: type === 'others' ? otherType : null,
             month,
             year,
             question,
             suggestions: suggestions || null,
+            ...fields,
         });
+        await reportMissingRoles(newQuestion, companyExists, req.user);
 
         const populatedQuestion = await Question.findById(newQuestion._id)
             .populate('company', 'name logo');
@@ -250,6 +308,8 @@ const updateQuestion = async (req, res) => {
             return res.status(404).json({ message: 'Question not found' });
         }
 
+        if (question.assessment) return res.status(409).json({ message: 'Manage individual questions on the shared OA page.' });
+
         // Check ownership: only owner or admin can edit
         const isOwner = question.submittedBy && question.submittedBy.toString() === req.user._id.toString();
         const isAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
@@ -258,11 +318,30 @@ const updateQuestion = async (req, res) => {
             return res.status(403).json({ message: 'Not authorized to edit this question' });
         }
 
-        const { company, type, otherType, month, year, question: questionText, suggestions } = req.body;
+        const { company, type, track, otherType, month, year, question: questionText, suggestions } = req.body;
+        if (track !== undefined && !isQuestionTrack(track)) {
+            return res.status(400).json({ message: TRACK_REQUIRED });
+        }
+
+        const targetTrack = track ?? question.track;
+        const changingCompany = company && company !== String(question.company);
+        if (question.placement && targetTrack !== 'placement') {
+            return res.status(400).json({ message: 'A multi-round experience must stay in Placements.' });
+        }
+        let employer;
+        let fields;
+        if (targetTrack === 'placement' && (question.placement || req.body.placement || question.track !== 'placement')) {
+            employer = await Company.findById(company || question.company);
+            if (!employer) return res.status(400).json({ message: 'Company not found' });
+            fields = experienceFields(req.body.placement, employer, question);
+            if (fields.error) return res.status(400).json({ message: fields.error });
+            const linkError = await validateLinks(fields, employer, question);
+            if (linkError) return res.status(400).json({ message: linkError });
+        }
 
         // If company is being changed, validate it exists and update question number
-        if (company && company !== question.company.toString()) {
-            const companyExists = await Company.findById(company);
+        if (changingCompany) {
+            const companyExists = employer || await Company.findById(company);
             if (!companyExists) {
                 return res.status(400).json({ message: 'Company not found' });
             }
@@ -276,6 +355,7 @@ const updateQuestion = async (req, res) => {
         }
 
         if (type) question.type = type;
+        if (track !== undefined) question.track = track;
         if (type === 'others' && otherType) question.otherType = otherType;
         if (type && type !== 'others') question.otherType = null;
         if (month) question.month = month;
@@ -283,7 +363,9 @@ const updateQuestion = async (req, res) => {
         if (questionText) question.question = questionText;
         if (suggestions !== undefined) question.suggestions = suggestions || null;
 
+        if (fields) question.set(fields);
         await question.save();
+        if (fields) await reportMissingRoles(question, employer, req.user);
 
         const updatedQuestion = await Question.findById(question._id)
             .populate('company', 'name logo');
@@ -308,6 +390,8 @@ const deleteQuestion = async (req, res) => {
         if (!question) {
             return res.status(404).json({ message: 'Question not found' });
         }
+
+        if (question.assessment) return res.status(409).json({ message: 'Manage individual questions on the shared OA page.' });
 
         // Check ownership: only owner or admin can delete
         const isOwner = question.submittedBy && question.submittedBy.toString() === req.user._id.toString();
@@ -375,12 +459,12 @@ const getVisitedQuestions = async (req, res) => {
 // @access  Private
 const getMySubmissions = async (req, res) => {
     try {
-        const questions = await Question.find({ submittedBy: req.user._id })
+        const questions = await Question.find(ownedFilter(req.user._id))
             .populate('submittedBy', 'fullName enrollmentNumber branch displayPicture')
             .populate('company', 'name logo')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 }).lean();
 
-        res.json(questions);
+        res.json(ownedSubmissions(questions, req.user._id));
     } catch (error) {
         console.error('Get my submissions error:', error);
         res.status(500).json({ message: 'Server error' });
@@ -388,14 +472,27 @@ const getMySubmissions = async (req, res) => {
 };
 
 // @desc    Get count of questions owned by current user
-// @route   GET /api/questions/my-submissions-count
+// @route   GET /api/questions/user/my-submissions-count
 // @access  Private
 const getMySubmissionsCount = async (req, res) => {
     try {
-        const count = await Question.countDocuments({
-            submittedBy: req.user._id
-        });
-        res.json({ count });
+        const { track } = req.query;
+        const filter = ownedFilter(req.user._id);
+
+        if (track !== undefined) {
+            if (!isQuestionTrack(track)) return res.status(400).json({ message: TRACK_REQUIRED });
+            filter.track = track;
+        }
+
+        const [row] = await Question.aggregate([
+            { $match: filter },
+            { $group: { _id: null, count: { $sum: { $cond: [
+                '$assessment',
+                { $size: { $filter: { input: '$assessment.items', as: 'item', cond: { $eq: ['$$item.author', req.user._id] } } } },
+                1,
+            ] } } } },
+        ]);
+        res.json({ count: row?.count || 0 });
     } catch (error) {
         console.error('Get my submissions count error:', error);
         res.status(500).json({ message: 'Server error' });
@@ -417,6 +514,8 @@ const transferOwnership = async (req, res) => {
         if (!question) {
             return res.status(404).json({ message: 'Question not found' });
         }
+
+        if (question.assessment) return res.status(409).json({ message: 'Transfer individual questions on the shared OA page.' });
 
         // Find new owner by enrollment number or email (Google users have no enrollment number)
         const identifier = String(newOwnerEnrollment).trim();
@@ -484,13 +583,8 @@ const getRateLimitInfo = async (req, res) => {
         // Get status for all actions
         const statuses = {};
         for (const action of Object.keys(RATE_LIMITS)) {
-            const status = await getRateLimitStatus(userId, action);
-            if (status) {
-                // Override limit if admin
-                status.limit = isAdmin ? RATE_LIMITS[action].admin : RATE_LIMITS[action].user;
-                status.remaining = Math.max(0, status.limit - status.used);
-                statuses[action] = status;
-            }
+            const status = await getRateLimitStatus(userId, action, req.user.role);
+            if (status) statuses[action] = status;
         }
 
         res.json({
@@ -504,7 +598,23 @@ const getRateLimitInfo = async (req, res) => {
     }
 };
 
+async function placementFilters(req, res) {
+    const filter = { track: 'placement' };
+    if ((req.query.company && !mongoose.isObjectIdOrHexString(req.query.company)) ||
+        (req.query.season && !Number.isInteger(Number(req.query.season)))) {
+        return res.status(400).json({ message: 'Invalid placement filters.' });
+    }
+    if (req.query.company) filter.company = req.query.company;
+    const [seasons, roles] = await Promise.all([
+        Question.distinct('placement.season', filter),
+        Question.distinct('placement.roles.name', req.query.season
+            ? { ...filter, 'placement.season': Number(req.query.season) } : filter),
+    ]);
+    res.json({ seasons: seasons.sort((a, b) => b - a), roles: roles.sort() });
+}
+
 module.exports = {
+    placementFilters,
     getQuestions,
     getQuestion,
     createQuestion,

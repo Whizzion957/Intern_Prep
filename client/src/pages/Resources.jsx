@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import Link from '../components/TrackLink';
 import { useAuth } from '../context';
 import { resourceAPI } from '../services/api';
 import './Resources.css';
@@ -106,19 +107,15 @@ const Resources = () => {
     }, []);
 
     useEffect(() => {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams(searchParams);
+        for (const key of ['search', 'category', 'sortBy', 'sortOrder', 'page']) params.delete(key);
         if (filters.search) params.set('search', filters.search);
         if (filters.category) params.set('category', filters.category);
         if (filters.sortBy !== 'createdAt') params.set('sortBy', filters.sortBy);
         if (filters.sortOrder !== 'desc') params.set('sortOrder', filters.sortOrder);
         if (pagination.page > 1) params.set('page', pagination.page.toString());
-
-        setSearchParams(params, { replace: true });
-    }, [filters, pagination.page]);
-
-    useEffect(() => {
-        loadResources();
-    }, [filters, pagination.page]);
+        if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+    }, [filters, pagination.page, searchParams, setSearchParams]);
 
     const loadCategories = async () => {
         try {
@@ -129,7 +126,7 @@ const Resources = () => {
         }
     };
 
-    const loadResources = async () => {
+    const loadResources = useCallback(async () => {
         setLoading(true);
         try {
             const params = {
@@ -150,7 +147,11 @@ const Resources = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters, pagination.page]);
+
+    useEffect(() => {
+        loadResources();
+    }, [loadResources]);
 
     const handleSearch = (e) => {
         const value = e.target.value;

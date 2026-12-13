@@ -19,7 +19,7 @@ const userSchema = new mongoose.Schema(
             type: String,
             required: true,
         },
-        // Login identity (Google account email)
+        // Institute email used by both sign-in providers.
         email: {
             type: String,
             required: true,
@@ -27,6 +27,10 @@ const userSchema = new mongoose.Schema(
             trim: true,
             index: true,
         },
+        // Guards simultaneous signups without changing existing accounts that share an email.
+        signupEmail: { type: String, select: false },
+        googleSubject: { type: String, select: false },
+        enrollmentSource: { type: String, enum: ['channeli', 'admin'] },
         // Raw Google display name from the last login, e.g. "AADIT KUMAR SAHOO 23114001".
         // Kept so admins can spot users who changed their name (Admin Panel -> Manage Users).
         googleName: {
@@ -59,6 +63,9 @@ userSchema.index(
     { enrollmentNumber: 1 },
     { unique: true, partialFilterExpression: { enrollmentNumber: { $type: 'string' } } }
 );
+userSchema.index({ signupEmail: 1 }, { unique: true, sparse: true });
+
+userSchema.index({ googleSubject: 1 }, { unique: true, sparse: true });
 
 // Check if user is superadmin based on enrollment number or email
 const superAdminEmails = (process.env.SUPER_ADMIN_EMAILS || '')
@@ -68,7 +75,7 @@ const superAdminEmails = (process.env.SUPER_ADMIN_EMAILS || '')
 
 userSchema.pre('save', function () {
     if (
-        (this.enrollmentNumber && this.enrollmentNumber === process.env.SUPER_ADMIN_ENROLLMENT) ||
+        (this.enrollmentSource && this.enrollmentNumber && this.enrollmentNumber === process.env.SUPER_ADMIN_ENROLLMENT) ||
         superAdminEmails.includes(this.email)
     ) {
         this.role = 'superadmin';

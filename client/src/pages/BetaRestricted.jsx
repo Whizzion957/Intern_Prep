@@ -16,7 +16,7 @@ const BetaRestricted = () => {
                     <>
                         <h1>Access Limited</h1>
                         <p className="beta-message">
-                            Thank you for your interest in <strong>Intern At IITR</strong>!
+                            Thank you for your interest in <strong>cp.iitr</strong>!
                         </p>
                         <p className="beta-details">
                             Access is currently open to selected departments only.
@@ -31,7 +31,7 @@ const BetaRestricted = () => {
                     <>
                         <h1>Launching Soon!</h1>
                         <p className="beta-message">
-                            Thank you for your interest in <strong>Intern At IITR</strong>!
+                            Thank you for your interest in <strong>cp.iitr</strong>!
                         </p>
                         <p className="beta-details">
                             Access is currently open to selected batches only.
@@ -46,11 +46,11 @@ const BetaRestricted = () => {
                     <>
                         <h1>IITR Account Required</h1>
                         <p className="beta-message">
-                            <strong>Intern At IITR</strong> is only for IIT Roorkee students.
+                            <strong>cp.iitr</strong> is available to IIT Roorkee students.
                         </p>
                         <p className="beta-details">
-                            Please sign in with your institute Google account (e.g. name@cs.iitr.ac.in),
-                            not a personal Gmail account.
+                            Sign in with your IIT Roorkee Google account (e.g. name@cs.iitr.ac.in)
+                            or your student Channel-i account.
                         </p>
                     </>
                 ) : reason === 'blocked' ? (
@@ -65,7 +65,7 @@ const BetaRestricted = () => {
                     <>
                         <h1>Coming Soon!</h1>
                         <p className="beta-message">
-                            <strong>Intern At IITR</strong> is currently in beta testing.
+                            <strong>cp.iitr</strong> is currently in beta testing.
                         </p>
                         <p className="beta-details">
                             Full access will be available soon. Thank you for your patience!

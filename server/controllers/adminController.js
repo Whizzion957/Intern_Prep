@@ -1,5 +1,8 @@
+const { validateLinks } = require('../services/assessments');
 const User = require('../models/User');
+const { experienceFields, reportMissingRoles } = require('../services/placementExperience');
 const Question = require('../models/Question');
+const { isQuestionTrack, TRACK_REQUIRED } = require('../services/questionTracks');
 const { Company } = require('../models/Company');
 const AccessSettings = require('../models/AccessSettings');
 const { logAdmin, logQuestion } = require('../services/activityLogger');
@@ -18,11 +21,11 @@ const {
 // Users an admin should check: no enrollment number, or a Google display name whose
 // trailing number disagrees with it (the user may have edited their Google name).
 const findUsersNeedingReview = async () => {
-    const users = await User.find({}, { enrollmentNumber: 1, googleName: 1 }).lean();
+    const users = await User.find({}, { enrollmentNumber: 1, enrollmentSource: 1, googleName: 1 }).lean();
     return users
         .filter((user) => {
             const fromName = parseGoogleName(user.googleName).enrollmentNumber;
-            if (!user.enrollmentNumber) return true;
+            if (!user.enrollmentNumber || !user.enrollmentSource) return true;
             return Boolean(fromName) && fromName !== user.enrollmentNumber;
         })
         .map((user) => user._id);
@@ -141,6 +144,7 @@ const updateUserEnrollment = async (req, res) => {
         }
 
         const previous = user.enrollmentNumber || null;
+        user.enrollmentSource = enrollmentNumber ? 'admin' : undefined;
         if (enrollmentNumber) {
             user.enrollmentNumber = enrollmentNumber;
         } else {
@@ -166,7 +170,8 @@ const updateUserEnrollment = async (req, res) => {
 // @access  Private (Superadmin only)
 const addQuestionForUser = async (req, res) => {
     try {
-        const { userId, company, type, otherType, month, year, result, question, suggestions } = req.body;
+        const { userId, company, type, track, otherType, month, year, result, question, suggestions } = req.body;
+        if (!isQuestionTrack(track)) return res.status(400).json({ message: TRACK_REQUIRED });
 
         // Validate user exists
         const user = await User.findById(userId);
@@ -180,17 +185,26 @@ const addQuestionForUser = async (req, res) => {
             return res.status(400).json({ message: 'Company not found' });
         }
 
+        const fields = track === 'placement' ? experienceFields(req.body.placement, companyExists) : {};
+        if (fields.error) return res.status(400).json({ message: fields.error });
+        const linkError = await validateLinks(fields, companyExists);
+        if (linkError) return res.status(400).json({ message: linkError });
+        const last = await Question.findOne({ company }).sort({ questionNumber: -1 }).select('questionNumber');
         const newQuestion = await Question.create({
+            questionNumber: (last?.questionNumber || 0) + 1,
             submittedBy: userId,
             company,
             type,
+            track,
             otherType: type === 'others' ? otherType : null,
             month,
             year,
             result,
             question,
             suggestions: suggestions || null,
+            ...fields,
         });
+        await reportMissingRoles(newQuestion, companyExists, req.user);
 
         const populatedQuestion = await Question.findById(newQuestion._id)
             .populate('submittedBy', 'fullName enrollmentNumber branch displayPicture')

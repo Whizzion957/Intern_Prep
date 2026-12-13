@@ -1,2 +1,3 @@
-export { AuthProvider, useAuth } from './AuthContext';
-export { ThemeProvider, useTheme } from './ThemeContext';
+export { AuthProvider } from './AuthContext';
+export { ThemeProvider } from './ThemeContext';
+export { useAuth, useTheme } from './hooks';

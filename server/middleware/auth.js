@@ -1,19 +1,18 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { checkAccess } = require('../services/accessControl');
+const { clearSessionCookie } = require('../services/authSession');
 
 // Verify JWT token
 const protect = async (req, res, next) => {
+    const authorization = req.headers.authorization;
+    const bearer = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
+    const token = bearer || req.cookies?.token;
+    const clearCookie = () => {
+        if (!bearer && token) clearSessionCookie(res);
+    };
+
     try {
-        let token;
-
-        // Get token from Authorization header or cookie
-        if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-            token = req.headers.authorization.split(' ')[1];
-        } else if (req.cookies && req.cookies.token) {
-            token = req.cookies.token;
-        }
-
         if (!token) {
             return res.status(401).json({ message: 'Not authorized, no token' });
         }
@@ -25,12 +24,17 @@ const protect = async (req, res, next) => {
         req.user = await User.findById(decoded.id).select('-__v');
 
         if (!req.user) {
+            clearCookie();
             return res.status(401).json({ message: 'User not found' });
         }
 
         // Re-check access rules so admin changes apply to existing sessions too
-        const access = await checkAccess(req.user, req.user.role);
+        const access = await checkAccess({
+            email: req.user.email,
+            enrollmentNumber: req.user.enrollmentSource ? req.user.enrollmentNumber : undefined,
+        }, req.user.role);
         if (!access.allowed) {
+            clearCookie();
             return res.status(403).json({
                 code: 'ACCESS_DENIED',
                 reason: access.reason,
@@ -42,6 +46,7 @@ const protect = async (req, res, next) => {
 
         next();
     } catch (error) {
+        if (error instanceof jwt.JsonWebTokenError) clearCookie();
         console.error('Auth error:', error);
         return res.status(401).json({ message: 'Not authorized, token failed' });
     }

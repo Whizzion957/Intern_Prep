@@ -1,15 +1,15 @@
-# Intern At IITR - Beta User Guide
+# cp.iitr Beta User Guide
 
-Welcome to the **Intern At IITR** beta! This guide will help you get started with the platform.
+**cp.iitr** is a student-led platform for career preparation at IIT Roorkee.
 
 ---
 
 ## 🔐 Getting Started
 
 ### Logging In
-1. Click **"Sign in with Google"** on the homepage and choose your IITR email (@iitr.ac.in)
-2. Authenticate using your IIT Roorkee credentials
-3. You'll be redirected to your dashboard
+1. Choose **Sign in with Google** and select your IIT Roorkee email, or choose **Continue with Channel-i**.
+2. For off-campus Channel-i sign-in, connect to the IITR VPN with Cisco AnyConnect first. [IITR VPN guide](https://www.iitr.ac.in/support/faq/userguide/How_to_connect_VPN.pdf)
+3. Use the **Internships** or **Placements** switch to set your prep track. New questions are filed under the track shown on the submission form. **All questions** also includes older questions added before tracks were introduced.
 
 ---
 
@@ -47,6 +47,7 @@ Click **"Add Question"** to share your interview experience:
 Navigate to **Companies** to explore:
 - Company profiles with descriptions
 - Internship roles and stipend details
+- Placement notes on recruitment, winter internships, PPOs, and service bonds when admins have added them
 - Eligibility criteria per role
 - Discussion tips from other students
 

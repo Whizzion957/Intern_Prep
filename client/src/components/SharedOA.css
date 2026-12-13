@@ -1,0 +1,59 @@
+.question-badges .oa-badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.shared-oa, .oa-editor, .oa-picker, .oa-participation, .oa-item, .oa-note, .oa-person {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .8rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.shared-oa {
+    padding: clamp(.85rem, 3vw, 1.6rem);
+    color: var(--text-primary);
+}
+.shared-oa header p, .oa-picker small, .oa-author, .oa-option > button span {
+    font-size: .87rem;
+    color: var(--text-secondary);
+}
+.oa-author { display: flex; flex-wrap: wrap; gap: .2rem .65rem; }
+.oa-author strong { color: var(--text-primary); }
+.oa-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem;
+}
+.oa-actions label { flex: 1 1 12rem; }
+.oa-actions .oa-editor { flex: 1 1 100%; }
+.oa-person { gap: .2rem; margin-top: .65rem; }
+.oa-participation, .oa-option, .oa-note {
+    border-radius: var(--radius-md);
+    padding: .9rem;
+    border: 1px solid var(--border);
+    background: var(--background);
+}
+.oa-participation summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.oa-item { padding: 1rem 0; border-top: 1px solid var(--border); scroll-margin-top: 6rem; }
+.oa-item:target { border-color: var(--primary-light); }
+.oa-note { border-left: 3px solid var(--primary-light); }
+.oa-option { padding: 0; }
+.oa-option > button {
+    width: 100%;
+    display: grid;
+    gap: .3rem;
+    padding: 1rem;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.oa-option > button b { font-size: .85rem; color: var(--primary-light); }
+.oa-option .shared-oa { border-top: 1px solid var(--border); background: var(--surface); }
+.oa-picker > button, .oa-editor > button, .shared-oa > button { align-self: flex-start; }
+.shared-oa [role="alert"], .oa-picker [role="alert"] { color: var(--error); }
+.oa-editor { padding: .6rem 0; }
+.oa-editor p, .oa-editor label { font-size: .875rem; }
+.oa-editor .form-select { margin-top: .35rem; }

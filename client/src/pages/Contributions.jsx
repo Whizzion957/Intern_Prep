@@ -79,6 +79,19 @@ const Contributions = () => {
                                 </div>
                             </div>
                         </div>
+                        <div className="developer-card ai codex">
+                            <div className="developer-avatar codex-avatar" aria-hidden="true">
+                                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="m5 6 6 6-6 6m8 0h6" />
+                                </svg>
+                            </div>
+                            <div className="developer-info">
+                                <h3>Codex</h3>
+                                <span className="role">AI Pair Programmer</span>
+                                <p>OpenAI</p>
+                                <div className="ai-badge">Placement features &amp; testing</div>
+                            </div>
+                        </div>
                     </div>
                 </section>
 

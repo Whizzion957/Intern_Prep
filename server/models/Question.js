@@ -1,4 +1,30 @@
 const mongoose = require('mongoose');
+const { QUESTION_TRACKS } = require('../services/questionTracks');
+
+const { kinds } = require('../services/placementExperience');
+
+const placementSchema = new mongoose.Schema({
+    season: { type: Number, required: true },
+    roles: [new mongoose.Schema({ key: String, name: String }, { _id: false })],
+    rounds: [new mongoose.Schema({
+        type: { type: String, enum: kinds }, stage: String, question: String,
+        roleKeys: [String], month: Number, year: Number,
+        assessmentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Question' },
+    }, { _id: false })],
+}, { _id: false });
+
+const itemSchema = new mongoose.Schema({
+    author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    body: { type: String, required: true },
+    digest: { type: String, required: true },
+}, { timestamps: true });
+
+const assessmentSchema = new mongoose.Schema({
+    label: { type: String, required: true, maxlength: 80 },
+    slug: { type: String, required: true },
+    duration: { type: Number, min: 1, max: 1440 },
+    items: [itemSchema],
+}, { _id: false });
 
 const questionSchema = new mongoose.Schema(
     {
@@ -18,18 +44,24 @@ const questionSchema = new mongoose.Schema(
             type: Number,
             default: null,
         },
+        track: {
+            type: String,
+            enum: QUESTION_TRACKS,
+        },
         type: {
             type: String,
             enum: ['interview', 'oa', 'others'],
             required: true,
         },
+        placement: placementSchema,
+        assessment: assessmentSchema,
         otherType: {
             type: String,
             default: null,
         },
         month: {
             type: Number,
-            required: true,
+            required() { return !this.placement; },
             min: 1,
             max: 12,
         },
@@ -39,7 +71,7 @@ const questionSchema = new mongoose.Schema(
         },
         question: {
             type: String,
-            required: true,
+            required() { return !this.placement; },
         },
         suggestions: {
             type: String,
@@ -47,6 +79,7 @@ const questionSchema = new mongoose.Schema(
         },
         // Hidden trail of past owners (for admin reference)
         ownershipHistory: [{
+            itemId: mongoose.Schema.Types.ObjectId,
             previousOwner: {
                 type: mongoose.Schema.Types.ObjectId,
                 ref: 'User',
@@ -86,6 +119,14 @@ questionSchema.index({ company: 1, questionNumber: 1 });   // Question number lo
 questionSchema.index({ submittedBy: 1, createdAt: -1 });  // User's submissions
 questionSchema.index({ type: 1, createdAt: -1 });         // Filter by type
 questionSchema.index({ createdAt: -1 });                   // Recent questions
+questionSchema.index({ track: 1, createdAt: -1 });         // Track questions and recent activity
+
+questionSchema.index({ track: 1, 'placement.season': -1, 'placement.roles.name': 1 });
+
+questionSchema.index({ company: 1, year: 1, 'assessment.slug': 1 }, {
+    unique: true, partialFilterExpression: { 'assessment.slug': { $exists: true } },
+});
+questionSchema.index({ 'assessment.items.author': 1 }, { sparse: true });
 
 const Question = mongoose.model('Question', questionSchema);
 

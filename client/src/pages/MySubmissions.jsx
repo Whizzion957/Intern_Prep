@@ -1,12 +1,11 @@
+import { hasType } from '../utils/experience';
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { useAuth } from '../context';
+import Link from '../components/TrackLink';
 import { QuestionCard } from '../components';
 import { questionAPI } from '../services/api';
 import './MySubmissions.css';
 
 const MySubmissions = () => {
-    const { user } = useAuth();
     const [questions, setQuestions] = useState([]);
     const [loading, setLoading] = useState(true);
 
@@ -83,13 +82,13 @@ const MySubmissions = () => {
                         </div>
                         <div className="stat-item">
                             <span className="stat-number">
-                                {questions.filter(q => q.type === 'interview').length}
+                                {questions.filter(q => hasType(q, 'interview')).length}
                             </span>
                             <span className="stat-text">Interviews</span>
                         </div>
                         <div className="stat-item">
                             <span className="stat-number">
-                                {questions.filter(q => q.type === 'oa').length}
+                                {questions.filter(q => hasType(q, 'oa')).length}
                             </span>
                             <span className="stat-text">OA Questions</span>
                         </div>
@@ -98,7 +97,7 @@ const MySubmissions = () => {
                     <div className="questions-list">
                         {questions.map((question) => (
                             <QuestionCard
-                                key={question._id}
+                                key={question.itemId || question._id}
                                 question={question}
                                 showActions={true}
                             />

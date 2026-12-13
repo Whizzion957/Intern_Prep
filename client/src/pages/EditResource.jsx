@@ -1,14 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../context';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { getTrack, withTrack } from '../utils/tracks';
 import { RichTextEditor } from '../components';
 import { resourceAPI } from '../services/api';
 import './AddResource.css'; // Reusing AddResource styles
 
 const EditResource = () => {
     const { id } = useParams();
-    const { user } = useAuth();
     const navigate = useNavigate();
+    const track = getTrack(useLocation());
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
@@ -79,7 +79,7 @@ const EditResource = () => {
             };
 
             await resourceAPI.update(id, data);
-            navigate(`/resources/${id}`);
+            navigate(withTrack(`/resources/${id}`, track));
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to update resource');
         } finally {

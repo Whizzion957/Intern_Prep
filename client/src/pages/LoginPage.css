@@ -52,28 +52,13 @@
 }
 
 .brand-mark {
-    display: grid;
-    place-items: center;
     width: 1.875rem;
     height: 1.875rem;
-    border-radius: 0.5rem;
-    background: var(--primary);
-    color: #fff;
-    font-size: 0.75rem;
-    font-weight: 700;
 }
 
 .brand-name {
     font-weight: 650;
     color: var(--text-primary);
-}
-
-.brand-sep {
-    color: var(--border);
-}
-
-.brand-by {
-    color: var(--text-muted);
 }
 
 .login-intro h1 {
@@ -86,18 +71,6 @@
     margin-bottom: 1.125rem;
 }
 
-/* Accent on the phrase that carries the promise; kept on one line so the
-   underline never breaks across two rows */
-.login-intro h1 em {
-    font-style: normal;
-    white-space: nowrap;
-    color: var(--secondary);
-    text-decoration: underline;
-    text-decoration-thickness: 0.075em;
-    text-underline-offset: 0.14em;
-    text-decoration-skip-ink: auto;
-}
-
 .login-lede {
     font-size: 1.0625rem;
     line-height: 1.7;
@@ -105,23 +78,10 @@
     max-width: 30rem;
 }
 
-.login-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    list-style: none;
-    padding: 0;
-    margin: 1.75rem 0 0;
-}
-
-.login-chips li {
-    padding: 0.3125rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--text-secondary);
-    font-size: 0.8125rem;
-    white-space: nowrap;
+.login-aside {
+    margin-top: 1rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
 }
 
 .login-stats {
@@ -238,24 +198,22 @@
     padding: 0.75rem 0;
 }
 
-.login-note {
+.login-channeli {
+    display: grid;
+    gap: 0.75rem;
     margin-top: 1.25rem;
     padding-top: 1.25rem;
     border-top: 1px solid var(--border-light);
+}
+
+.login-note {
     font-size: 0.8125rem;
     line-height: 1.6;
     color: var(--text-secondary);
 }
 
-.login-note strong {
-    color: var(--text-primary);
-    font-weight: 650;
-}
-
-.login-help {
-    text-align: center;
-    font-size: 0.8125rem;
-    color: var(--text-secondary);
+.login-note a {
+    text-decoration: underline;
 }
 
 /* ---------- Small screens ---------- */

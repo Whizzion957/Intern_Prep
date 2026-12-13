@@ -1,14 +1,54 @@
-import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import ReportButton from '../components/ReportButton';
+import { useState, useEffect, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { groups, summarizeBranches } from '../utils/placements';
+import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../context';
 import { RichTextEditor } from '../components';
+import Link from '../components/TrackLink';
 import { companyAPI, companyTipAPI } from '../services/api';
 import { sanitizeHTML } from '../utils/sanitize';
+import { getTrack } from '../utils/tracks';
 import './CompanyDetail.css';
+import PlacementCatalogue from '../components/PlacementCatalogue';
+import BranchPreset from '../components/BranchPreset';
+import CompanyLogo from '../components/CompanyLogo';
+
+const PLACEMENT_FIELDS = {
+    recruitment: { label: 'Recruitment details', placeholder: 'Full-time hiring process, roles, or eligibility' },
+    winterInternship: { label: 'Winter internship', placeholder: 'For example, a mandatory six-month winter internship' },
+    ppoTerms: { label: 'PPO terms', placeholder: 'For example, a potential pre-placement offer based on performance' },
+    bondTerms: { label: 'Service bond', placeholder: 'Duration, amount, or conditions, if known' },
+};
+
+function PlacementNotes({ notes }) {
+    const fields = Object.entries(PLACEMENT_FIELDS).filter(([field]) => field !== 'recruitment' && notes?.[field]);
+    if (!fields.length) return null;
+    return (
+        <section className="roles-section">
+            <h2>Placement information</h2>
+            <dl className="placement-notes role-card">
+                {fields.map(([field, { label }]) => (
+                    <div key={field}>
+                        <dt>{label}</dt>
+                        <dd>{notes[field]}</dd>
+                    </div>
+                ))}
+            </dl>
+        </section>
+    );
+}
 
 const CompanyDetail = () => {
     const { id } = useParams();
+    const queryClient = useQueryClient();
+    const refreshCatalogue = () => queryClient.invalidateQueries({ queryKey: ['company-catalogue'] });
+    const placementFirst = getTrack(useLocation()) === 'placement';
     const { user, isAdmin } = useAuth();
+    const { data: branches, isError: branchError, refetch: retryBranches } = useQuery({
+        queryKey: ['company-branches'],
+        queryFn: async () => (await companyAPI.getBranches()).data,
+    });
     const [company, setCompany] = useState(null);
     const [tips, setTips] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -19,12 +59,7 @@ const CompanyDetail = () => {
     const [editingTip, setEditingTip] = useState(null);
     const [editContent, setEditContent] = useState('');
 
-    useEffect(() => {
-        loadCompany();
-        loadTips();
-    }, [id]);
-
-    const loadCompany = async () => {
+    const loadCompany = useCallback(async () => {
         try {
             const { data } = await companyAPI.getById(id);
             setCompany(data);
@@ -33,16 +68,21 @@ const CompanyDetail = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
 
-    const loadTips = async () => {
+    const loadTips = useCallback(async () => {
         try {
             const { data } = await companyTipAPI.getTips(id);
             setTips(data);
         } catch (error) {
             console.error('Failed to load tips:', error);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        loadCompany();
+        loadTips();
+    }, [loadCompany, loadTips]);
 
     const handleSubmitTip = async (e) => {
         e.preventDefault();
@@ -250,19 +290,27 @@ const CompanyDetail = () => {
         );
     }
 
+    const placements = (
+        <>
+            <PlacementCatalogue key={company._id} company={company} isAdmin={isAdmin}
+                branches={branches || (branchError ? false : null)} retryBranches={retryBranches}
+                onChange={placementRoles => {
+                    setCompany(current => ({ ...current, placementRoles }));
+                    refreshCatalogue();
+                }} />
+            {!company.placementRoles?.length && <PlacementNotes notes={company.placementNotes} />}
+        </>
+    );
+
     return (
         <div className="company-detail-page">
             {/* Company Header */}
             <div className="company-header">
-                <div className="company-header-logo">
-                    {company.logo ? (
-                        <img src={company.logo} alt={company.name} />
-                    ) : (
-                        <span>{getInitials(company.name)}</span>
-                    )}
-                </div>
+                <CompanyLogo key={company._id} company={company} initials={getInitials(company.name)}
+                    canEdit={isAdmin} onSave={logo => setCompany(current => ({ ...current, logo }))} />
                 <div className="company-header-info">
                     <h1>{company.name}</h1>
+                    <ReportButton subject={company.name} />
                     {company.description && (
                         <div className="company-description" dangerouslySetInnerHTML={{ __html: sanitizeHTML(company.description) }} />
                     )}
@@ -278,9 +326,10 @@ const CompanyDetail = () => {
             </div>
 
             {/* Roles Section */}
-            {company.roles && company.roles.length > 0 && (
-                <section className="roles-section">
-                    <h2>Internship Roles</h2>
+            {placementFirst && placements}
+            <section className="roles-section">
+                <h2>Internship roles</h2>
+                {company.roles?.length > 0 ? (
                     <div className="roles-grid">
                         {company.roles.map((role, index) => (
                             <div key={index} className="role-card">
@@ -348,43 +397,27 @@ const CompanyDetail = () => {
                                 {/* Branches */}
                                 {(role.hiringFor?.ug?.length > 0 || role.hiringFor?.pg?.length > 0 || role.hiringFor?.phd?.length > 0) && (
                                     <div className="role-branches">
-                                        {role.hiringFor?.ug?.length > 0 && (
-                                            <div className="branch-group">
-                                                <span className="branch-label">UG</span>
-                                                <div className="branch-chips">
-                                                    {role.hiringFor.ug.map((branch, i) => (
-                                                        <span key={i} className="branch-chip ug">{branch}</span>
-                                                    ))}
+                                        {Object.entries(groups).map(([key, level]) => {
+                                            const selected = role.hiringFor[key];
+                                            if (!selected?.length) return null;
+                                            const labels = branchLabels(selected, branches?.[key], key);
+                                            return (
+                                                <div className="branch-group" key={key}>
+                                                    <span className="branch-label">{level}</span>
+                                                    <div className="branch-chips">
+                                                        {labels.map(label => <span key={label} className={'branch-chip ' + key}>{label}</span>)}
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )}
-                                        {role.hiringFor?.pg?.length > 0 && (
-                                            <div className="branch-group">
-                                                <span className="branch-label">PG</span>
-                                                <div className="branch-chips">
-                                                    {role.hiringFor.pg.map((branch, i) => (
-                                                        <span key={i} className="branch-chip pg">{branch}</span>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                        {role.hiringFor?.phd?.length > 0 && (
-                                            <div className="branch-group">
-                                                <span className="branch-label">PhD</span>
-                                                <div className="branch-chips">
-                                                    {role.hiringFor.phd.map((branch, i) => (
-                                                        <span key={i} className="branch-chip phd">{branch}</span>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>
                         ))}
                     </div>
-                </section>
-            )}
+                ) : <p className="company-empty-note">Internship roles haven’t been added yet.</p>}
+            </section>
+            {!placementFirst && placements}
 
             {/* Tips Section */}
             <section className="tips-section">
@@ -418,9 +451,11 @@ const CompanyDetail = () => {
             {/* Edit Modal - Simple inline for now */}
             {showEditModal && (
                 <CompanyEditModal
+                    branches={branches}
                     company={company}
                     onClose={() => setShowEditModal(false)}
                     onSave={() => {
+                        refreshCatalogue();
                         loadCompany();
                         setShowEditModal(false);
                     }}
@@ -431,24 +466,12 @@ const CompanyDetail = () => {
 };
 
 // Edit Modal Component
-const CompanyEditModal = ({ company, onClose, onSave }) => {
+const CompanyEditModal = ({ company, onClose, onSave, branches = { ug: [], pg: [], phd: [] } }) => {
+    const [category, setCategory] = useState(company.category);
     const [description, setDescription] = useState(company.description || '');
-    const [roles, setRoles] = useState(company.roles || []);
-    const [branches, setBranches] = useState({ ug: [], pg: [], phd: [] });
+    const [roles, setRoles] = useState(() => structuredClone(company.roles || []));
+    const [placementNotes, setPlacementNotes] = useState(company.placementNotes || {});
     const [saving, setSaving] = useState(false);
-
-    useEffect(() => {
-        loadBranches();
-    }, []);
-
-    const loadBranches = async () => {
-        try {
-            const { data } = await companyAPI.getBranches();
-            setBranches(data);
-        } catch (error) {
-            console.error('Failed to load branches:', error);
-        }
-    };
 
     const addRole = () => {
         setRoles([...roles, {
@@ -517,11 +540,19 @@ const CompanyEditModal = ({ company, onClose, onSave }) => {
     const handleSave = async () => {
         setSaving(true);
         try {
-            await companyAPI.updateDetails(company._id, { description, roles });
+            const changes = {};
+            if (category !== company.category) changes.category = category;
+            if (description !== (company.description || '')) changes.description = description;
+            if (JSON.stringify(roles) !== JSON.stringify(company.roles || [])) changes.roles = roles;
+            const noteChanges = Object.entries(placementNotes).filter(([field, value]) =>
+                value !== (company.placementNotes?.[field] || ''));
+            if (noteChanges.length) changes.placementNotes = Object.fromEntries(noteChanges);
+
+            if (Object.keys(changes).length) await companyAPI.updateDetails(company._id, changes);
             onSave();
         } catch (error) {
             console.error('Failed to save:', error);
-            alert('Failed to save changes');
+            alert(error.response?.data?.message || 'Failed to save changes');
         } finally {
             setSaving(false);
         }
@@ -537,6 +568,12 @@ const CompanyEditModal = ({ company, onClose, onSave }) => {
 
                 <div className="modal-body">
                     <div className="form-group">
+                        <label htmlFor="edit-category">Company category</label>
+                        <select id="edit-category" className="form-input" value={category} onChange={e => setCategory(e.target.value)}>
+                            {branches.companyCategories?.map(name => <option key={name}>{name}</option>)}
+                        </select>
+                    </div>
+                    <div className="form-group">
                         <label>Company Description</label>
                         <RichTextEditor
                             value={description}
@@ -546,9 +583,26 @@ const CompanyEditModal = ({ company, onClose, onSave }) => {
                         />
                     </div>
 
+                    <fieldset className="placement-notes-editor">
+                        <legend>Placement information</legend>
+                        {Object.entries(PLACEMENT_FIELDS).map(([field, { label, placeholder }]) => (
+                            <div className="form-group" key={field}>
+                                <label htmlFor={`placement-${field}`}>{label} (optional)</label>
+                                <textarea
+                                    id={`placement-${field}`}
+                                    value={placementNotes[field] || ''}
+                                    placeholder={placeholder}
+                                    maxLength={2000}
+                                    rows={2}
+                                    onChange={(event) => setPlacementNotes((notes) => ({ ...notes, [field]: event.target.value }))}
+                                />
+                            </div>
+                        ))}
+                    </fieldset>
+
                     <div className="roles-editor">
                         <div className="roles-header">
-                            <h3>Roles</h3>
+                            <h3>Internship roles</h3>
                             <button type="button" className="btn btn-sm btn-outline" onClick={addRole}>
                                 + Add Role
                             </button>
@@ -573,6 +627,14 @@ const CompanyEditModal = ({ company, onClose, onSave }) => {
                                 </div>
 
                                 <div className="role-edit-row">
+                                    <div className="form-group">
+                                        <label>Role category
+                                            <select value={role.roleCategory || ''} onChange={e => updateRole(index, 'roleCategory', e.target.value || undefined)}>
+                                                <option value="">Automatic</option>
+                                                {branches.roleCategories?.map(name => <option key={name}>{name}</option>)}
+                                            </select>
+                                        </label>
+                                    </div>
                                     <div className="form-group">
                                         <label>Day</label>
                                         <select
@@ -721,10 +783,15 @@ const CompanyEditModal = ({ company, onClose, onSave }) => {
     );
 };
 
+function branchLabels(selected, options, group) {
+    const { prefix, names } = summarizeBranches(selected, options, group);
+    return prefix ? [[prefix, names.join(', ')].filter(Boolean).join(' ')] : names;
+}
+
 // Branch Selector Component with dropdown and checkboxes
 const BranchSelector = ({ label, options, selected, onChange, colorClass }) => {
     const [isOpen, setIsOpen] = useState(false);
-    const dropdownRef = useState(null);
+    const labels = branchLabels(selected, options, colorClass);
 
     const toggleOption = (option) => {
         if (selected.includes(option)) {
@@ -750,7 +817,7 @@ const BranchSelector = ({ label, options, selected, onChange, colorClass }) => {
     return (
         <div className="branch-selector">
             <label>{label}</label>
-            <div className="branch-selector-container" ref={dropdownRef}>
+            <div className="branch-selector-container">
                 <div
                     className="branch-selector-trigger"
                     onClick={() => setIsOpen(!isOpen)}
@@ -759,14 +826,14 @@ const BranchSelector = ({ label, options, selected, onChange, colorClass }) => {
                         <span className="branch-placeholder">Select branches...</span>
                     ) : (
                         <div className="branch-selected-chips">
-                            {selected.slice(0, 2).map(s => (
+                            {labels.slice(0, 2).map(s => (
                                 <span key={s} className={`branch-selected-chip ${colorClass}`}>
                                     {s.replace('B.Tech. ', '').replace('M.Tech. ', '').replace('Ph.D. ', '')}
-                                    <button onClick={(e) => removeSelected(s, e)}>&times;</button>
+                                    {selected.includes(s) && <button type="button" onClick={(e) => removeSelected(s, e)}>&times;</button>}
                                 </span>
                             ))}
-                            {selected.length > 2 && (
-                                <span className="branch-more">+{selected.length - 2} more</span>
+                            {labels.length > 2 && (
+                                <span className="branch-more">+{labels.length - 2} more</span>
                             )}
                         </div>
                     )}
@@ -776,7 +843,11 @@ const BranchSelector = ({ label, options, selected, onChange, colorClass }) => {
                 {isOpen && (
                     <div className="branch-dropdown">
                         <div className="branch-dropdown-actions">
-                            <button type="button" onClick={selectAll}>Select All</button>
+                            {colorClass === 'ug' || colorClass === 'pg' ? (
+                                <BranchPreset group={colorClass} options={options} selected={selected} onChange={onChange} />
+                            ) : (
+                                <button type="button" onClick={selectAll}>Select All</button>
+                            )}
                             <button type="button" onClick={clearAll}>Clear</button>
                         </div>
                         <div className="branch-dropdown-list">

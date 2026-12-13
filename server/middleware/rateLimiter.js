@@ -9,7 +9,19 @@
 const { getRedis, isRedisConnected } = require('../config/redis');
 
 // Rate limits configuration
+const consumeQuota = `
+    local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+    if count < tonumber(ARGV[1]) then
+        redis.call('INCR', KEYS[1])
+    end
+    if redis.call('TTL', KEYS[1]) < 0 then
+        redis.call('EXPIRE', KEYS[1], ARGV[2])
+    end
+    return {count, redis.call('TTL', KEYS[1])}
+`;
+
 const RATE_LIMITS = {
+    reports: { user: 10, admin: 50, window: 24 * 60 * 60 },
     questions: {
         user: 10,
         admin: 50,
@@ -23,6 +35,7 @@ const RATE_LIMITS = {
     companies: {
         user: 5,
         admin: 25,
+        superadmin: 250,
         window: 24 * 60 * 60,
     },
     tips: {
@@ -36,6 +49,11 @@ const RATE_LIMITS = {
         window: 24 * 60 * 60,
     },
 };
+
+function limitForRole(limits, role) {
+    if (role === 'superadmin') return limits.superadmin ?? limits.admin;
+    return role === 'admin' ? limits.admin : limits.user;
+}
 
 /**
  * Get the Redis key for a user's rate limit
@@ -83,19 +101,12 @@ const createRateLimiter = (action) => {
         }
 
         const userId = req.user._id.toString();
-        const isAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
-        const limit = isAdmin ? limits.admin : limits.user;
+        const limit = limitForRole(limits, req.user.role);
         const key = getRateLimitKey(userId, action);
 
         try {
-            // Get current count
-            const currentCount = await redis.get(key);
-            const count = parseInt(currentCount) || 0;
-
-            // Check if over limit
+            const [count, ttl] = await redis.eval(consumeQuota, 1, key, limit, limits.window);
             if (count >= limit) {
-                // Get TTL to show when they can try again
-                const ttl = await redis.ttl(key);
                 const retryAfter = ttl > 0 ? ttl : limits.window;
 
                 return res.status(429).json({
@@ -107,17 +118,6 @@ const createRateLimiter = (action) => {
                 });
             }
 
-            // Increment count
-            if (count === 0) {
-                // First request - set with expiry
-                await redis.setex(key, limits.window, 1);
-            } else {
-                // Increment existing
-                await redis.incr(key);
-            }
-
-            // Add rate limit info to response headers
-            const ttl = await redis.ttl(key);
             res.set({
                 'X-RateLimit-Limit': limit.toString(),
                 'X-RateLimit-Remaining': (limit - count - 1).toString(),
@@ -145,7 +145,7 @@ const createRateLimiter = (action) => {
  * Get current rate limit status for a user
  * Used by API to show remaining quota
  */
-const getRateLimitStatus = async (userId, action) => {
+const getRateLimitStatus = async (userId, action, role) => {
     const redis = getRedis();
     const limits = RATE_LIMITS[action];
 
@@ -162,12 +162,13 @@ const getRateLimitStatus = async (userId, action) => {
         ]);
 
         const currentCount = parseInt(count) || 0;
+        const limit = limitForRole(limits, role);
 
         return {
             action,
-            limit: limits.user, // Will be overridden by caller if admin
+            limit,
             used: currentCount,
-            remaining: Math.max(0, limits.user - currentCount),
+            remaining: Math.max(0, limit - currentCount),
             resetIn: ttl > 0 ? ttl : null,
         };
     } catch (error) {

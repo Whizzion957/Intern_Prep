@@ -1,9 +1,11 @@
+import { syntax } from '../utils/questionCode';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import './RichTextEditor.css';
 
-const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px' }) => {
+const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px', questionCode = false }) => {
     const modules = {
+        ...(questionCode && { syntax }),
         toolbar: [
             [{ 'header': [1, 2, 3, false] }],
             ['bold', 'italic', 'underline', 'strike'],
@@ -18,6 +20,7 @@ const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px' }) =
     };
 
     const formats = [
+        ...(questionCode ? ['code-token'] : []),
         'header',
         'bold', 'italic', 'underline', 'strike',
         'list',
@@ -26,7 +29,7 @@ const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px' }) =
     ];
 
     return (
-        <div className="rich-text-editor" style={{ '--min-height': minHeight }}>
+        <div className={questionCode ? 'rich-text-editor question-editor' : 'rich-text-editor'} style={{ '--min-height': minHeight }}>
             <ReactQuill
                 theme="snow"
                 value={value}

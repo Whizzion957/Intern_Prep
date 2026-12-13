@@ -1,15 +1,7 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { authAPI } from '../services/api';
 
-const AuthContext = createContext(null);
-
-export const useAuth = () => {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
-    return context;
-};
+import { AuthContext } from './hooks';
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
@@ -17,26 +9,29 @@ export const AuthProvider = ({ children }) => {
     const [error, setError] = useState(null);
 
     useEffect(() => {
-        checkAuth();
+        const controller = new AbortController();
+
+        const restoreSession = async () => {
+            try {
+                const token = localStorage.getItem('token');
+                const { data } = await authAPI.getMe(controller.signal).catch((error) => {
+                    if (!token || error.response?.status !== 401) throw error;
+                    localStorage.removeItem('token');
+                    return authAPI.getMe(controller.signal);
+                });
+                if (!controller.signal.aborted) setUser(data);
+            } catch (error) {
+                if (!controller.signal.aborted && ![401, 403].includes(error.response?.status)) {
+                    console.error('Auth check failed:', error.message);
+                }
+            } finally {
+                if (!controller.signal.aborted) setLoading(false);
+            }
+        };
+
+        restoreSession();
+        return () => controller.abort();
     }, []);
-
-    const checkAuth = async () => {
-        const token = localStorage.getItem('token');
-        if (!token) {
-            setLoading(false);
-            return;
-        }
-
-        try {
-            const { data } = await authAPI.getMe();
-            setUser(data);
-        } catch (err) {
-            console.error('Auth check failed:', err);
-            localStorage.removeItem('token');
-        } finally {
-            setLoading(false);
-        }
-    };
 
     // Called with the ID token from the "Sign in with Google" button
     const loginWithGoogle = async (credential) => {
@@ -55,14 +50,18 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = async () => {
+        setError(null);
         try {
             await authAPI.logout();
         } catch (err) {
-            console.error('Logout error:', err);
-        } finally {
-            localStorage.removeItem('token');
-            setUser(null);
+            if (!localStorage.getItem('token') && ![401, 403].includes(err.response?.status)) {
+                setError('Couldn’t sign out. Try again.');
+                return false;
+            }
         }
+        localStorage.removeItem('token');
+        setUser(null);
+        return true;
     };
 
     const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
@@ -77,7 +76,6 @@ export const AuthProvider = ({ children }) => {
                 loginWithGoogle,
                 setError,
                 logout,
-                checkAuth,
                 isAdmin,
                 isSuperAdmin,
                 isAuthenticated: !!user,

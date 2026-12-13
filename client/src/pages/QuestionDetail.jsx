@@ -1,14 +1,17 @@
+import ReportButton from '../components/ReportButton';
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context';
 import { questionAPI, adminAPI } from '../services/api';
-import { sanitizeHTML } from '../utils/sanitize';
-import '../components/RichTextEditor.css';
+import QuestionBody from '../components/QuestionBody';
+import Link from '../components/TrackLink';
+import { getTrack, withTrack } from '../utils/tracks';
 import './QuestionDetail.css';
 
 const QuestionDetail = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const activeTrack = getTrack(useLocation());
     const { user, isAdmin } = useAuth();
     const [question, setQuestion] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -24,6 +27,16 @@ const QuestionDetail = () => {
     const [transferError, setTransferError] = useState('');
 
     useEffect(() => {
+        const loadQuestion = async () => {
+            try {
+                const { data } = await questionAPI.getById(id);
+                setQuestion(data);
+            } catch {
+                setError('Question not found');
+            } finally {
+                setLoading(false);
+            }
+        };
         loadQuestion();
     }, [id]);
 
@@ -35,17 +48,6 @@ const QuestionDetail = () => {
             });
         }
     }, [question, user, id]);
-
-    const loadQuestion = async () => {
-        try {
-            const { data } = await questionAPI.getById(id);
-            setQuestion(data);
-        } catch (err) {
-            setError('Question not found');
-        } finally {
-            setLoading(false);
-        }
-    };
 
     // Search users for transfer ownership
     useEffect(() => {
@@ -75,7 +77,7 @@ const QuestionDetail = () => {
 
         try {
             await questionAPI.delete(id);
-            navigate('/questions');
+            navigate(withTrack('/questions', activeTrack));
         } catch (err) {
             alert(err.response?.data?.message || 'Failed to delete question');
         }
@@ -123,24 +125,6 @@ const QuestionDetail = () => {
         return name.split(' ').slice(0, 2).map(n => n[0]).join('').toUpperCase();
     };
 
-    const getTypeBadge = (type, otherType) => {
-        switch (type) {
-            case 'interview':
-                return <span className="badge badge-primary">Interview</span>;
-            case 'oa':
-                return <span className="badge badge-info">Online Assessment</span>;
-            case 'others':
-                return <span className="badge badge-warning">{otherType || 'Others'}</span>;
-            default:
-                return null;
-        }
-    };
-
-    const monthNames = [
-        'January', 'February', 'March', 'April', 'May', 'June',
-        'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-
     if (loading) {
         return (
             <div className="question-detail-page">
@@ -174,7 +158,7 @@ const QuestionDetail = () => {
     // Check if user can modify (owner or admin)
     const isOwner = user && question.submittedBy &&
         question.submittedBy._id === user._id;
-    const canModify = isOwner || isAdmin;
+    const canModify = !question.assessment && (isOwner || isAdmin);
 
     return (
         <div className="question-detail-page">
@@ -187,59 +171,10 @@ const QuestionDetail = () => {
             </div>
 
             <article className="question-detail">
-                <header className="question-header">
-                    <div className="company-section">
-                        <div className="company-logo">
-                            {question.company?.logo ? (
-                                <img src={question.company.logo} alt={question.company.name} />
-                            ) : (
-                                <span>{getInitials(question.company?.name)}</span>
-                            )}
-                        </div>
-                        <div className="company-info">
-                            <h1>
-                                {question.company?.name}
-                                {question.questionNumber && (
-                                    <span className="question-number">#{question.questionNumber}</span>
-                                )}
-                            </h1>
-                            <div className="question-meta">
-                                {getTypeBadge(question.type, question.otherType)}
-                                <span className="meta-separator">•</span>
-                                <span className="meta-date">
-                                    {monthNames[question.month - 1]} {question.year}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </header>
-
-                <section className="question-content">
-                    <h2>Question</h2>
-                    <div
-                        className="question-text rendered-content"
-                        dangerouslySetInnerHTML={{ __html: sanitizeHTML(question.question) }}
-                    />
-                </section>
-
-                {question.suggestions && (
-                    <section className="suggestions-content">
-                        <h2>
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                                <circle cx="12" cy="12" r="3" />
-                            </svg>
-                            Suggestions & Tips
-                        </h2>
-                        <div
-                            className="suggestions-text rendered-content"
-                            dangerouslySetInnerHTML={{ __html: sanitizeHTML(question.suggestions) }}
-                        />
-                    </section>
-                )}
+                <QuestionBody question={question} />
 
                 {/* Owner Section */}
-                {question.submittedBy && (
+                {!question.assessment && question.submittedBy && (
                     <section className="owner-section">
                         <h2>
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -276,6 +211,7 @@ const QuestionDetail = () => {
                     </div>
 
                     <div className="footer-actions">
+                        <ReportButton subject={question.company?.name} track={question.track} />
                         {canModify && (
                             <>
                                 <Link to={`/questions/${id}/edit`} className="btn btn-secondary">
@@ -296,7 +232,7 @@ const QuestionDetail = () => {
                         )}
 
                         {/* Admin: Transfer Ownership */}
-                        {isAdmin && (
+                        {isAdmin && !question.assessment && (
                             <button
                                 onClick={() => setShowTransferModal(true)}
                                 className="btn btn-secondary"

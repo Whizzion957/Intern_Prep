@@ -7,14 +7,9 @@
 
 import DOMPurify from 'dompurify';
 
-/**
- * Sanitize HTML content to prevent XSS attacks
- * @param {string} html - Raw HTML content
- * @returns {string} - Sanitized HTML safe for rendering
- */
-export const sanitizeHTML = (html) => {
-    if (!html) return '';
+function sanitizeContent(html, returnDOM = false) {
     return DOMPurify.sanitize(html, {
+        RETURN_DOM: returnDOM,
         // Allow common formatting tags
         ALLOWED_TAGS: [
             'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
@@ -34,7 +29,24 @@ export const sanitizeHTML = (html) => {
         ADD_ATTR: ['target', 'rel'],
         FORCE_BODY: true,
     });
-};
+}
+
+export const sanitizeHTML = (html) => html ? sanitizeContent(html) : '';
+
+export function sanitizeQuestionBody(html) {
+
+    // Older submissions use non-breaking spaces between every word.
+    // Only change prose so code, links' attributes and saved HTML stay intact.
+    const body = sanitizeContent(html || '', true);
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+        const text = walker.currentNode;
+        if (text.data.includes('\u00a0') && !text.parentElement.closest('pre, code')) {
+            text.data = text.data.replaceAll('\u00a0', ' ');
+        }
+    }
+    return body;
+}
 
 /**
  * Create props for dangerouslySetInnerHTML with sanitization
@@ -44,5 +56,37 @@ export const sanitizeHTML = (html) => {
 export const createSafeHTML = (html) => ({
     dangerouslySetInnerHTML: { __html: sanitizeHTML(html) },
 });
+
+const PREVIEW_BOUNDARIES = new Set([
+    'p', 'br', 'hr', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'ul', 'ol', 'li', 'blockquote', 'pre', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+]);
+
+function collectPreviewText(node, parts) {
+    if (node.nodeType === Node.TEXT_NODE) {
+        parts.push(node.nodeValue);
+        return;
+    }
+
+    const separatesText = PREVIEW_BOUNDARIES.has(node.localName);
+    if (separatesText) parts.push(' ');
+    for (const child of node.childNodes) collectPreviewText(child, parts);
+    if (separatesText) parts.push(' ');
+}
+
+export function questionPreviewText(html) {
+    if (!html) return '';
+
+    const fragment = DOMPurify.sanitize(html, {
+        ALLOWED_TAGS: [...PREVIEW_BOUNDARIES],
+        ALLOWED_ATTR: [],
+        ALLOW_ARIA_ATTR: false,
+        ALLOW_DATA_ATTR: false,
+        RETURN_DOM_FRAGMENT: true,
+    });
+    const parts = [];
+    collectPreviewText(fragment, parts);
+    return parts.join('').replace(/\s+/g, ' ').trim();
+}
 
 export default sanitizeHTML;

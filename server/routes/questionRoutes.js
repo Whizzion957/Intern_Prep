@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
     getQuestions,
+    placementFilters,
     getQuestion,
     createQuestion,
     updateQuestion,
@@ -18,6 +19,7 @@ const { createRateLimiter } = require('../middleware/rateLimiter');
 
 // Public routes
 router.get('/', protect, getQuestions);
+router.get('/placement-filters', protect, placementFilters);
 router.get('/:id', protect, getQuestion);
 
 // Protected routes - with rate limiting on create

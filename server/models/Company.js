@@ -1,13 +1,16 @@
 const mongoose = require('mongoose');
+const placementRoleSchema = require('./placementRole');
 
 // Branch constants
 const UG_BRANCHES = [
     'B.Arch.',
+    'B.Des.',
     'B.Tech. (Chemical Engineering)',
     'B.Tech. (Civil Engineering)',
     'B.Tech. (Computer Science and Engineering)',
     'B.Tech. (Electrical Engineering)',
     'B.Tech. (Electronics & Communication Engineering)',
+    'B.Tech. (Energy Engineering)',
     'B.Tech. (Mechanical Engineering)',
     'B.Tech. (Metallurgical & Materials Engineering)',
     'B.Tech. (Production and Industrial Engineering)',
@@ -33,13 +36,14 @@ const PG_BRANCHES = [
     'M.Tech. (Chemical Engineering)',
     'M.Tech. (Electronics & Communication)',
 
-    'M.Tech. (Chemical Engineering)',
     'M.Tech. (Production and Industrial Engineering)',
     'MBA',
     'M.Sc. (Mathematics)',
     'M.Sc. (Physics)',
     'M.Sc. (Chemistry)',
+    'M.Sc. (Economics)',
     'M.Arch.',
+    'M.Des.',
     'MCA'
 ];
 
@@ -67,7 +71,9 @@ const stipendBreakdownSchema = new mongoose.Schema({
 }, { _id: false });
 
 // Role sub-schema
+const { companyCategories, roleCategories } = require('../services/catalogue');
 const roleSchema = new mongoose.Schema({
+    roleCategory: { type: String, enum: roleCategories },
     roleName: { type: String, required: true },
     day: {
         type: String,
@@ -88,6 +94,13 @@ const roleSchema = new mongoose.Schema({
     }
 }, { _id: true });
 
+const placementNotesSchema = new mongoose.Schema({
+    recruitment: { type: String, trim: true, maxlength: 2000 },
+    winterInternship: { type: String, trim: true, maxlength: 2000 },
+    ppoTerms: { type: String, trim: true, maxlength: 2000 },
+    bondTerms: { type: String, trim: true, maxlength: 2000 },
+}, { _id: false });
+
 const companySchema = new mongoose.Schema(
     {
         name: {
@@ -97,6 +110,7 @@ const companySchema = new mongoose.Schema(
             trim: true,
             index: true,
         },
+        category: { type: String, enum: companyCategories },
         logo: {
             type: String,
             default: null,
@@ -106,6 +120,8 @@ const companySchema = new mongoose.Schema(
             default: null,
         },
         roles: [roleSchema],
+        placementNotes: placementNotesSchema,
+        placementRoles: [placementRoleSchema({ ug: UG_BRANCHES, pg: PG_BRANCHES, phd: PHD_BRANCHES })],
         addedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',

@@ -1,6 +1,9 @@
 {
   "name": "server",
   "version": "1.0.0",
+  "engines": {
+    "node": "22.x"
+  },
   "description": "IITR Interview Questions API",
   "main": "index.js",
   "scripts": {
@@ -8,7 +11,9 @@
     "dev": "nodemon index.js",
     "seed": "node utils/seedCompanies.js",
     "seed-users": "node utils/seedUsers.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "backup:release": "node scripts/releaseBackup.js",
+    "test:release": "node --test scripts/release.test.js",
+    "test": "node --test controllers/*.test.js services/*.test.js routes/*.test.js"
   },
   "keywords": [],
   "author": "",
@@ -34,6 +39,7 @@
     "multer": "^2.0.2"
   },
   "devDependencies": {
+    "mongodb-memory-server-core": "^10.4.3",
     "nodemon": "^3.1.11"
   }
 }

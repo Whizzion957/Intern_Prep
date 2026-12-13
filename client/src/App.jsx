@@ -1,7 +1,11 @@
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, ThemeProvider, useAuth } from './context';
+import Reports from './pages/Reports';
 import { Navbar } from './components';
+import { getTrack, TRACK_STORAGE_KEY } from './utils/tracks';
+import { getLoginPath, getReturnPath } from './utils/loginReturn';
 import {
   LoginPage,
   Dashboard,
@@ -35,6 +39,12 @@ const queryClient = new QueryClient({
 // Protected route wrapper
 const ProtectedRoute = () => {
   const { isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+  const track = getTrack(location);
+
+  useEffect(() => {
+    if (isAuthenticated && track) localStorage.setItem(TRACK_STORAGE_KEY, track);
+  }, [isAuthenticated, track]);
 
   if (loading) {
     return (
@@ -54,7 +64,7 @@ const ProtectedRoute = () => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={getLoginPath(`${location.pathname}${location.search}${location.hash}`)} replace />;
   }
 
   return (
@@ -70,6 +80,7 @@ const ProtectedRoute = () => {
 // Public route wrapper (redirects to dashboard if already logged in)
 const PublicRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
+  const [params] = useSearchParams();
 
   if (loading) {
     return (
@@ -89,7 +100,7 @@ const PublicRoute = ({ children }) => {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={getReturnPath(params.get('next'))} replace />;
   }
 
   return children;
@@ -113,10 +124,14 @@ function AppContent() {
         {/* Protected routes */}
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/internships" element={<Dashboard />} />
+          <Route path="/placements" element={<Dashboard />} />
           <Route path="/add" element={<AddQuestion />} />
           <Route path="/questions" element={<ViewQuestions />} />
           <Route path="/questions/:id" element={<QuestionDetail />} />
           <Route path="/questions/:id/edit" element={<EditQuestion />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/reports/inbox" element={<Reports inbox />} />
           <Route path="/my-submissions" element={<MySubmissions />} />
           <Route path="/companies" element={<Companies />} />
           <Route path="/companies/:id" element={<CompanyDetail />} />

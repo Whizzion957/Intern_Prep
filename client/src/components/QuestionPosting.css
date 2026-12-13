@@ -1,0 +1,101 @@
+.posting-destination {
+    --accent: var(--primary-light);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1.25rem;
+    padding: 1rem 1.125rem;
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-inline-start: 4px solid var(--accent);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+}
+
+.posting-destination[data-track="placement"] { --accent: #087669; }
+[data-theme="dark"] .posting-destination[data-track="placement"] { --accent: #5eead4; }
+
+.posting-destination strong {
+    margin-inline-start: 0.25rem;
+    color: var(--accent);
+    font-size: 1.125rem;
+}
+
+.posting-destination > a {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.875rem;
+}
+
+.posting-destination > a:hover { text-decoration: underline; }
+
+.posting-review {
+    margin: auto;
+    width: min(30rem, 94vw);
+    max-height: 90dvh;
+    overflow: auto;
+    padding: clamp(1rem, 4vw, 1.5rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xl);
+}
+
+.posting-review::backdrop { background: rgb(2 6 23 / 65%); }
+.posting-review h2 { font-size: 1.25rem; margin-bottom: 1rem; }
+.posting-review dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.75rem 1rem;
+    font-size: 0.9375rem;
+}
+
+.posting-review dt { color: var(--text-secondary); }
+.posting-review dd { overflow-wrap: anywhere; font-weight: 500; }
+.posting-review footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+    margin-top: 1.25rem;
+}
+
+.composer-fields:not([hidden]) { display: contents; }
+.composer-fields[hidden] { display: none; }
+.composer-modes {
+    display: flex;
+    align-self: flex-start;
+    padding: 0.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    scroll-margin-top: 6rem;
+}
+
+.composer-modes button {
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.5rem 1.25rem;
+    border-radius: var(--radius);
+    border: 0;
+    color: var(--text-secondary);
+    background: transparent;
+    cursor: pointer;
+}
+
+.composer-modes button[aria-pressed="true"] {
+    background: var(--primary);
+    color: var(--text-inverse);
+}
+
+.composer-toggle { align-self: center; }
+
+@media (max-width: 480px) {
+    .posting-review footer .btn { width: 100%; }
+}

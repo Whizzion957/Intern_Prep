@@ -1,229 +1,117 @@
-/**
- * MongoDB Backup System
- * 
- * Creates automated backups to a separate MongoDB database.
- * Works in serverless environments (Vercel).
- * 
- * - Daily backups: Keep 10 days, delete older
- * - Monthly backups: Keep 12 months, delete older
- * 
- * Usage: Call via Vercel Cron or external cron service
- */
+const { MongoClient, ObjectId, BSON } = require('mongoose').mongo;
 
-const mongoose = require('mongoose');
+// OAuth state is short lived and must never be replayed after a restore.
+const COLLECTIONS_TO_BACKUP = [
+    'users', 'questions', 'companies', 'companytips', 'resources', 'reports',
+    'assessmentparticipations', 'assessmentsolutions', 'accesssettings', 'activitylogs',
+];
 
-// Collections to backup
-const COLLECTIONS_TO_BACKUP = ['users', 'questions', 'companies', 'tips'];
+async function withDatabase(uri, operation) {
+    if (!uri) throw new Error('Database URI missing');
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+    try {
+        return await operation(client.db());
+    } finally {
+        await client.close();
+    }
+}
 
-/**
- * Connect to a MongoDB database
- */
-const connectToDb = async (uri, name) => {
-    const connection = await mongoose.createConnection(uri).asPromise();
-    console.log(`✅ Connected to ${name} database`);
-    return connection;
-};
+async function runBackup(sourceUri, backupUri, type = 'daily') {
+    if (!['daily', 'monthly', 'release'].includes(type)) throw new Error('Unknown backup type');
+    if (sourceUri === backupUri) throw new Error('Use a separate backup database');
+    return withDatabase(backupUri, async db => {
+        const backups = db.collection('backups');
+        const chunks = db.collection('backupChunks');
+        const createdAt = new Date();
+        const date = createdAt.toISOString().slice(0, 10);
+        const month = date.slice(0, 7);
+        const identifier = type === 'daily' ? date : month;
+        const period = type === 'release' ? undefined : type + '-' + identifier;
+        if (period && await backups.findOne({ period })) return { skipped: true, identifier };
+        await backups.createIndex({ period: 1 }, { unique: true, sparse: true });
+        await chunks.createIndex({ backupId: 1, sequence: 1 }, { unique: true });
 
-/**
- * Get all documents from a collection
- */
-const getCollectionData = async (connection, collectionName) => {
-    const collection = connection.collection(collectionName);
-    const documents = await collection.find({}).toArray();
-    return documents;
-};
-
-/**
- * Create a backup document
- */
-const createBackupDocument = (type, data, collections) => {
-    const now = new Date();
-    return {
-        type, // 'daily' or 'monthly'
-        createdAt: now,
-        date: now.toISOString().split('T')[0], // YYYY-MM-DD
-        month: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`, // YYYY-MM
-        collections: collections,
-        stats: Object.fromEntries(
-            Object.entries(data).map(([name, docs]) => [name, docs.length])
-        ),
-        data: data,
-    };
-};
-
-/**
- * Clean up old backups based on retention policy
- */
-const cleanupOldBackups = async (backupCollection, type, maxAge) => {
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - maxAge);
-
-    const result = await backupCollection.deleteMany({
-        type: type,
-        createdAt: { $lt: cutoffDate },
+        const backupId = new ObjectId();
+        const stats = {};
+        let sequence = 0;
+        try {
+            await withDatabase(sourceUri, async source => {
+                if (!await source.collection('users').findOne({}, { projection: { _id: 1 } })) {
+                    throw new Error('No users found. Verify source database');
+                }
+                for (const name of COLLECTIONS_TO_BACKUP) {
+                    stats[name] = 0;
+                    let docs = [], bytes = 0;
+                    async function flush() {
+                        if (!docs.length) return;
+                        await chunks.insertOne({ backupId, sequence: sequence++, name, docs });
+                        stats[name] += docs.length;
+                        docs = [];
+                        bytes = 0;
+                    }
+                    for await (const doc of source.collection(name).find()) {
+                        const size = BSON.calculateObjectSize(doc);
+                        if (bytes + size > 4 * 1024 * 1024) await flush();
+                        docs.push(doc);
+                        bytes += size + 16;
+                    }
+                    await flush();
+                }
+            });
+            // Publish only after all reads and writes succeed.
+            await backups.insertOne({
+                _id: backupId, version: 2, type, createdAt, date, month, stats,
+                chunkCount: sequence, collections: COLLECTIONS_TO_BACKUP, ...(period && { period }),
+            });
+        } catch (error) {
+            // A lost acknowledgement can mean the manifest was actually committed.
+            if (!await backups.findOne({ _id: backupId })) await chunks.deleteMany({ backupId });
+            throw error;
+        }
+        if (period) {
+            const days = type === 'daily' ? 10 : 365;
+            const cutoff = new Date(createdAt.getTime() - days * 86400000);
+            for await (const old of backups.find({ type, createdAt: { $lt: cutoff } }, { projection: { _id: 1 } })) {
+                await backups.deleteOne({ _id: old._id });
+                await chunks.deleteMany({ backupId: old._id });
+            }
+        }
+        return { success: true, id: backupId, type, date, stats };
     });
+}
 
-    if (result.deletedCount > 0) {
-        console.log(`🗑️ Deleted ${result.deletedCount} old ${type} backup(s)`);
-    }
+function listBackups(uri) {
+    return withDatabase(uri, db => db.collection('backups').find({}, { projection: { data: 0 } })
+        .sort({ createdAt: -1 }).toArray());
+}
 
-    return result.deletedCount;
-};
-
-/**
- * Check if backup already exists for today/this month
- */
-const backupExists = async (backupCollection, type, identifier) => {
-    const query = type === 'daily'
-        ? { type: 'daily', date: identifier }
-        : { type: 'monthly', month: identifier };
-
-    const existing = await backupCollection.findOne(query);
-    return !!existing;
-};
-
-/**
- * Run the backup process
- */
-const runBackup = async (sourceUri, backupUri, backupType = 'daily') => {
-    let sourceConnection = null;
-    let backupConnection = null;
-
-    try {
-        console.log(`\n📦 Starting ${backupType} backup...`);
-        console.log(`⏰ Time: ${new Date().toISOString()}`);
-
-        // Connect to both databases
-        sourceConnection = await connectToDb(sourceUri, 'source');
-        backupConnection = await connectToDb(backupUri, 'backup');
-
-        const backupDb = backupConnection.db;
-        const backupCollection = backupDb.collection('backups');
-
-        // Check if backup already exists
-        const now = new Date();
-        const dateIdentifier = now.toISOString().split('T')[0];
-        const monthIdentifier = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        const identifier = backupType === 'daily' ? dateIdentifier : monthIdentifier;
-
-        const exists = await backupExists(backupCollection, backupType, identifier);
-        if (exists) {
-            console.log(`⏭️ ${backupType} backup for ${identifier} already exists. Skipping.`);
-            return { skipped: true, identifier };
-        }
-
-        // Backup each collection
-        const backupData = {};
-        const sourceDb = sourceConnection.db;
-
-        for (const collName of COLLECTIONS_TO_BACKUP) {
-            try {
-                const docs = await getCollectionData(sourceDb, collName);
-                backupData[collName] = docs;
-                console.log(`  📄 ${collName}: ${docs.length} documents`);
-            } catch (err) {
-                console.warn(`  ⚠️ Could not backup ${collName}: ${err.message}`);
-                backupData[collName] = [];
+async function restoreBackup(backupUri, targetUri, id) {
+    return withDatabase(backupUri, async db => {
+        const backupId = new ObjectId(id);
+        const backup = await db.collection('backups').findOne({ _id: backupId });
+        if (!backup) throw new Error('Backup not found');
+        return withDatabase(targetUri, async target => {
+            if (await target.listCollections({}, { nameOnly: true }).hasNext()) throw new Error('Restore requires a fresh database');
+            const source = backup.version === 2
+                ? db.collection('backupChunks').find({ backupId }).sort({ sequence: 1 })
+                : Object.entries(backup.data).map(([name, docs]) => ({ name, docs }));
+            const restored = Object.fromEntries(Object.keys(backup.stats).map(name => [name, 0]));
+            let count = 0;
+            for await (const { name, docs, sequence } of source) {
+                const destination = name === 'tips' ? 'companytips' : name;
+                if (!COLLECTIONS_TO_BACKUP.includes(destination) || !Object.hasOwn(restored, name) ||
+                    (backup.version === 2 && sequence !== count)) throw new Error('Invalid backup chunk');
+                if (docs.length) await target.collection(destination).insertMany(docs);
+                restored[name] += docs.length;
+                count++;
             }
-        }
-
-        // Create and save backup document
-        const backupDoc = createBackupDocument(backupType, backupData, COLLECTIONS_TO_BACKUP);
-        await backupCollection.insertOne(backupDoc);
-        console.log(`✅ ${backupType} backup saved successfully`);
-
-        // Cleanup old backups
-        const retentionDays = backupType === 'daily' ? 10 : 365; // 10 days or ~12 months
-        await cleanupOldBackups(backupCollection, backupType, retentionDays);
-
-        // Return stats
-        return {
-            success: true,
-            type: backupType,
-            date: backupDoc.date,
-            stats: backupDoc.stats,
-        };
-
-    } catch (error) {
-        console.error(`❌ Backup failed:`, error.message);
-        throw error;
-    } finally {
-        // Close connections
-        if (sourceConnection) await sourceConnection.close();
-        if (backupConnection) await backupConnection.close();
-        console.log('🔌 Database connections closed\n');
-    }
-};
-
-/**
- * List available backups
- */
-const listBackups = async (backupUri) => {
-    let connection = null;
-    try {
-        connection = await connectToDb(backupUri, 'backup');
-        const backupCollection = connection.db.collection('backups');
-
-        const backups = await backupCollection
-            .find({}, { projection: { data: 0 } }) // Exclude data for listing
-            .sort({ createdAt: -1 })
-            .toArray();
-
-        return backups;
-    } finally {
-        if (connection) await connection.close();
-    }
-};
-
-/**
- * Restore from a backup
- */
-const restoreBackup = async (backupUri, targetUri, backupId) => {
-    let backupConnection = null;
-    let targetConnection = null;
-
-    try {
-        backupConnection = await connectToDb(backupUri, 'backup');
-        const backupCollection = backupConnection.db.collection('backups');
-
-        // Find the backup
-        const backup = await backupCollection.findOne({
-            _id: new mongoose.Types.ObjectId(backupId)
+            if ((backup.version === 2 && count !== backup.chunkCount) ||
+                Object.keys(restored).some(name => restored[name] !== backup.stats[name])) {
+                throw new Error('Incomplete restore. Discard the target database');
+            }
+            return { success: true, restored };
         });
+    });
+}
 
-        if (!backup) {
-            throw new Error(`Backup ${backupId} not found`);
-        }
-
-        console.log(`📥 Restoring from backup: ${backup.date} (${backup.type})`);
-
-        targetConnection = await connectToDb(targetUri, 'target');
-        const targetDb = targetConnection.db;
-
-        // Restore each collection
-        for (const [collName, docs] of Object.entries(backup.data)) {
-            if (docs.length > 0) {
-                const collection = targetDb.collection(collName);
-
-                // Option: Clear collection first (uncomment if needed)
-                // await collection.deleteMany({});
-
-                await collection.insertMany(docs);
-                console.log(`  ✅ Restored ${collName}: ${docs.length} documents`);
-            }
-        }
-
-        return { success: true, restored: backup.stats };
-
-    } finally {
-        if (backupConnection) await backupConnection.close();
-        if (targetConnection) await targetConnection.close();
-    }
-};
-
-module.exports = {
-    runBackup,
-    listBackups,
-    restoreBackup,
-    COLLECTIONS_TO_BACKUP,
-};
+module.exports = { runBackup, listBackups, restoreBackup, COLLECTIONS_TO_BACKUP };

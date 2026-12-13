@@ -1,0 +1,130 @@
+.navbar .dropdown-menu, .navbar .mobile-menu {
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
+}
+.mobile-menu-item.report-launch {
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    width: 100%;
+    cursor: pointer;
+}
+.report-count {
+    margin-left: auto;
+    background: #5258c9;
+    color: white;
+    padding: .1rem .45rem;
+    border-radius: 1rem;
+    font-size: .75rem;
+}
+.report-flag {
+    display: inline-flex;
+    gap: .35rem;
+    align-items: center;
+    cursor: pointer;
+    padding: .4rem .5rem;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius);
+    font: inherit;
+    font-size: .85rem;
+}
+.report-flag:hover { background: var(--border); color: var(--text-primary); }
+.pr-card[id] { scroll-margin-top: 6rem; }
+.pr-card:target { outline: 2px solid var(--primary); }
+.report-dialog, .report-row {
+    color: var(--text-primary);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+}
+.report-dialog {
+    margin: auto;
+    max-height: 92dvh;
+    padding: clamp(1rem, 4vw, 1.6rem);
+    width: min(34rem, 94vw);
+    box-shadow: var(--shadow-xl);
+}
+.report-dialog::backdrop { background: rgb(2 6 23 / 65%); }
+.report-form, .report-row section, .report-overview {
+    display: grid;
+    gap: .9rem;
+    min-width: 0;
+}
+.report-form h2 { font-size: 1.35rem; }
+.report-form label { font-size: .9rem; font-weight: 600; min-width: 0; }
+.report-form .form-input { display: block; margin-top: .35rem; font-weight: 400; }
+.report-form textarea { resize: vertical; line-height: 1.5; }
+.report-form p, .report-row small, .report-overview, .reports-page > p {
+    color: var(--text-secondary);
+    font-size: .875rem;
+}
+.report-context {
+    background: var(--background);
+    padding: .8rem 1rem;
+    font-size: .875rem;
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+}
+.report-form footer, .reports-page > header, .reports-page > footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    align-items: center;
+    justify-content: flex-end;
+}
+.reports-page { max-width: 68rem; margin: auto; padding: 2rem 1rem; }
+.reports-page > header { margin-bottom: 1.25rem; }
+.reports-page h1 { margin-right: auto; font-size: clamp(1.4rem, 4vw, 2rem); }
+.report-filters {
+    display: grid;
+    grid-template-columns: 2.5fr 1fr 1.4fr 1fr;
+    gap: .6rem;
+    margin-bottom: 1.2rem;
+}
+.report-filters form { display: flex; gap: .4rem; min-width: 0; }
+.report-filters .form-input { font-size: .875rem; min-width: 0; text-overflow: ellipsis; }
+.report-row { margin: .8rem 0; }
+.report-row summary {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    gap: .75rem;
+    padding: 1rem;
+    list-style: none;
+}
+.report-row summary::-webkit-details-marker { display: none; }
+.report-row summary::after {
+    content: '';
+    flex: none;
+    width: .45rem;
+    height: .45rem;
+    border: solid var(--text-secondary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.report-row[open] summary::after { transform: rotate(225deg); }
+.report-overview { gap: .25rem; margin-right: auto; }
+.report-overview strong { color: var(--text-primary); font-size: 1.05rem; }
+.report-status {
+    flex: none;
+    color: #94400a;
+    background: #ffedd5;
+    padding: .2rem .55rem;
+    border-radius: 1rem;
+    font-size: .8rem;
+    font-weight: 600;
+}
+.report-status[data-status="Resolved"] { background: #d1fae5; color: #065f46; }
+.report-status[data-status="Closed"] { background: #e2e8f0; color: #334155; }
+.report-status[data-status="In progress"] { background: #dbeafe; color: #1e40af; }
+.report-row section, .report-review { padding: 1rem; border-top: 1px solid var(--border); font-size: .925rem; }
+.report-review { padding: 1rem 0 0; }
+.report-row section p { white-space: pre-wrap; }
+@media (max-width: 850px) {
+    .report-filters { grid-template-columns: 1fr 1fr; }
+    .report-filters form, .report-filters select:nth-child(3) { grid-column: 1 / -1; }
+    .report-filters select:last-child { grid-column: 2; grid-row: 2; }
+}

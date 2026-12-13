@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context';
 import { GoogleSignInButton } from '../components';
-import { publicAPI } from '../services/api';
+import { authAPI, publicAPI } from '../services/api';
+import { getReturnPath } from '../utils/loginReturn';
 import './LoginPage.css';
 
-const INSIDE = ['Online assessments', 'Interview rounds', 'Senior tips'];
+const CHANNELI_ERRORS = {
+    unavailable: 'Channel-i sign-in is temporarily unavailable. You can still use Google.',
+    expired: 'This Channel-i sign-in attempt expired. Start again below.',
+    cancelled: 'Channel-i sign-in was cancelled. You can try again below.',
+    conflict: 'Your Channel-i details match conflicting accounts. Contact the site admins so they can help you keep your submissions.',
+    failed: 'Channel-i sign-in failed. Check your IITR VPN connection, then try again or continue with Google.',
+};
 
 const LoginPage = () => {
     const { loginWithGoogle, error } = useAuth();
     const [stats, setStats] = useState(null);
+    const [searchParams] = useSearchParams();
+    const next = getReturnPath(searchParams.get('next'));
+    const channeliErrorCode = searchParams.get('channeliError');
+    const channeliError = Object.hasOwn(CHANNELI_ERRORS, channeliErrorCode) ? CHANNELI_ERRORS[channeliErrorCode] : null;
 
     // Real totals, so the page says what's actually inside (counts need no login)
     useEffect(() => {
@@ -22,25 +34,17 @@ const LoginPage = () => {
             <main className="login-layout">
                 <section className="login-intro">
                     <div className="login-brand">
-                        <span className="brand-mark">IQ</span>
-                        <span className="brand-name">Intern at IITR</span>
-                        <span className="brand-sep">/</span>
-                        <span className="brand-by">by students, for students</span>
+                        <img src="/cp.svg" className="brand-mark" width="30" height="30" alt="" />
+                        <span className="brand-name">cp.iitr</span>
                     </div>
 
-                    <h1>
-                        The interview questions your seniors <em>wish they'd had</em>.
-                    </h1>
+                    <h1>Career Preparation at IIT Roorkee</h1>
 
                     <p className="login-lede">
-                        OAs, interview rounds and the follow-ups nobody warns you about, written
-                        down by IIT Roorkee students right after they walked out, with what they'd
-                        revise next time.
+                        Prepare for internships and placements with interview questions, online assessments,
+                        company notes, and resources shared by IIT Roorkee students.
                     </p>
-
-                    <ul className="login-chips">
-                        {INSIDE.map((item) => <li key={item}>{item}</li>)}
-                    </ul>
+                    <p className="login-aside">CP season. This time, HR is a test case.</p>
 
                     <dl className="login-stats">
                         <div>
@@ -61,21 +65,20 @@ const LoginPage = () => {
                 <section className="login-panel">
                     <div className="login-card">
                         <h2>Sign in to continue</h2>
-                        <p className="card-sub">Your institute Google account. No new password to remember.</p>
+                        <p className="card-sub">Use your IIT Roorkee Google or Channel-i account.</p>
 
-                        {error && <div className="alert alert-error">{error}</div>}
+                        {(error || channeliError) && <div className="alert alert-error" role="alert">{error || channeliError}</div>}
 
                         <GoogleSignInButton onCredential={loginWithGoogle} />
 
-                        <p className="login-note">
-                            Only <strong>@iitr.ac.in</strong> accounts can sign in. We read just
-                            your name, photo and email, nothing else.
-                        </p>
+                        <div className="login-channeli">
+                            <a className="btn btn-secondary" href={authAPI.channeliLoginUrl(next)}>Continue with Channel-i</a>
+                            <p className="login-note">
+                                For off-campus Channel-i sign-in, connect to the IITR VPN with Cisco AnyConnect first.
+                                {' '}<a href="https://www.iitr.ac.in/support/faq/userguide/How_to_connect_VPN.pdf" target="_blank" rel="noreferrer">IITR VPN guide</a>
+                            </p>
+                        </div>
                     </div>
-
-                    <p className="login-help">
-                        Personal Gmail accounts won't work.
-                    </p>
                 </section>
             </main>
         </div>

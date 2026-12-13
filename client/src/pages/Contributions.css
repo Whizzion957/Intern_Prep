@@ -87,6 +87,17 @@
     background: linear-gradient(135deg, rgba(168, 85, 247, 0.05), rgba(168, 85, 247, 0.02));
 }
 
+.developer-card.codex {
+    border-color: #159e88;
+    background: linear-gradient(135deg, #159e8812, #159e8804);
+}
+
+.developer-card.codex .codex-avatar { background: linear-gradient(135deg, #108677, #115e59); }
+.developer-card.codex .role, .developer-card.codex .ai-badge {
+    color: color-mix(in srgb, #159e88 65%, var(--text-primary));
+}
+.developer-card.codex .ai-badge { background: #159e8815; }
+
 .developer-card.claude {
     border-color: #d97757;
     background: linear-gradient(135deg, rgba(217, 119, 87, 0.06), rgba(217, 119, 87, 0.02));

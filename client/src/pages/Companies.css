@@ -5,7 +5,66 @@
 }
 
 .companies-page .page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
     margin-bottom: 2rem;
+}
+
+.add-company-dialog {
+    margin: auto;
+    width: min(28rem, 94vw);
+    max-height: 90dvh;
+    padding: clamp(1rem, 4vw, 1.5rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xl);
+}
+
+.add-company-dialog::backdrop {
+    background: rgb(2 6 23 / 65%);
+}
+
+.add-company-dialog h2 {
+    font-size: 1.25rem;
+}
+
+.add-company-dialog p {
+    margin-top: 0.375rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.add-company-dialog .form-label,
+.add-company-dialog .alert {
+    margin-top: 1rem;
+}
+
+.add-company-dialog input[type="file"] {
+    width: 100%;
+    color: var(--text-secondary);
+}
+
+.add-company-dialog input::file-selector-button {
+    cursor: pointer;
+    background: var(--background);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-right: 0.625rem;
+    padding: 0.5rem 0.75rem;
+}
+
+.add-company-dialog footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
 }
 
 .companies-page .page-header h1 {
@@ -15,241 +74,163 @@
     margin-bottom: 0.5rem;
 }
 
-.companies-page .page-header p {
-    font-size: 1rem;
-    color: var(--text-secondary);
-}
-
-.companies-page .search-section {
-    margin-bottom: 1rem;
-}
-
-.companies-page .search-bar {
+.catalogue-tools, .catalogue-controls {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0 1rem;
+    flex-wrap: wrap;
+    gap: .6rem 1rem;
+    color: var(--text-secondary);
+    font-size: .875rem;
+}
+
+.catalogue-tools {
+    padding: 1rem;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    transition: all var(--transition-fast);
 }
 
-.companies-page .search-bar:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(26, 35, 126, 0.1);
-}
-
-.companies-page .search-bar svg {
-    color: var(--text-muted);
-    flex-shrink: 0;
-}
-
-.companies-page .search-bar input {
-    flex: 1;
-    padding: 0.875rem 0;
-    background: transparent;
-    border: none;
-    font-size: 0.9375rem;
-    color: var(--text-primary);
-}
-
-.companies-page .search-bar input:focus {
-    outline: none;
-}
-
-.companies-page .clear-search {
-    padding: 0.375rem;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-    transition: all var(--transition-fast);
-}
-
-.companies-page .clear-search:hover {
-    background: var(--border);
-    color: var(--text-primary);
-}
-
-.companies-page .results-info {
-    margin-bottom: 1.5rem;
-    font-size: 0.875rem;
-    color: var(--text-secondary);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.companies-page .page-info {
-    color: var(--text-muted);
-}
-
-.companies-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 1.5rem;
-}
-
-.company-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 1.5rem;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    text-decoration: none;
-    transition: all var(--transition-fast);
-}
-
-.company-card:hover {
-    border-color: var(--primary);
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
-}
-
-.company-logo {
-    width: 4rem;
-    height: 4rem;
-    border-radius: 12px;
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: white;
-    font-weight: 700;
-    font-size: 1.25rem;
-    overflow: hidden;
-    margin-bottom: 0.75rem;
-}
-
-.company-logo img {
+.catalogue-fields {
     width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.company-name {
-    font-size: 0.9375rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    text-align: center;
-    line-height: 1.3;
-}
-
-.companies-loading {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+    gap: .75rem;
 }
 
-.company-skeleton {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 1.5rem;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-}
-
-.companies-page .no-results {
-    text-align: center;
-    padding: 4rem 2rem;
-    color: var(--text-muted);
-}
-
-.companies-page .no-results svg {
-    margin-bottom: 1rem;
-}
-
-.companies-page .no-results h3 {
-    font-size: 1.25rem;
-    color: var(--text-primary);
-    margin-bottom: 0.5rem;
-}
-
-/* Pagination */
-.pagination {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 1rem;
-    margin-top: 2rem;
-    padding-top: 2rem;
-    border-top: 1px solid var(--border);
-}
-
-.page-numbers {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-}
-
-.page-btn {
-    min-width: 2.25rem;
-    height: 2.25rem;
-    padding: 0 0.5rem;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-primary);
-    border-radius: var(--radius);
-    cursor: pointer;
-    font-size: 0.875rem;
-    font-weight: 500;
-    transition: all var(--transition-fast);
-}
-
-.page-btn:hover {
-    border-color: var(--primary);
+.catalogue-fields label { min-width: 0; font-weight: 500; }
+.catalogue-fields select, .catalogue-fields input {
+    display: block;
+    margin-top: .35rem;
+    width: 100%;
+    height: 2.6rem;
+    padding: 0 .65rem;
     background: var(--background);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font: inherit;
+    text-overflow: ellipsis;
 }
 
-.page-btn.active {
-    background: var(--primary);
-    border-color: var(--primary);
+.catalogue-tools details[open] { width: 100%; }
+.catalogue-tools details[open] summary { margin-bottom: .75rem; }
+.catalogue-tools summary, .catalogue-tools > label { cursor: pointer; }
+.catalogue-tools > button { margin-left: auto; }
+.catalogue-controls { margin: 1.2rem 0; justify-content: space-between; }
+.catalogue-controls div {
+    padding: .2rem;
+    border-radius: .65rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.catalogue-controls button {
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    border: none;
+    border-radius: .45rem;
+    padding: .45rem .7rem;
+    cursor: pointer;
+}
+
+.catalogue-controls button[aria-pressed="true"] {
     color: white;
+    background: #515acc;
 }
 
-.ellipsis {
-    padding: 0 0.25rem;
-    color: var(--text-muted);
+.catalogue-group { margin: 1.5rem 0 2rem; }
+.catalogue-group summary {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    font-size: 1.1rem;
+    font-weight: 650;
+    color: var(--text-primary);
+    cursor: pointer;
+    list-style: none;
 }
+
+.catalogue-group summary::-webkit-details-marker { display: none; }
+.catalogue-group summary::after {
+    content: '';
+    flex: none;
+    margin: 0 .5rem 0 auto;
+    width: .45rem;
+    height: .45rem;
+    border: solid var(--text-secondary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+.catalogue-group[open] summary::after { transform: rotate(45deg); }
+.catalogue-group summary svg {
+    flex: none;
+    padding: .4rem;
+    width: 2.15rem;
+    height: 2.15rem;
+    color: color-mix(in srgb, var(--accent) 75%, var(--text-primary));
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-radius: .6rem;
+}
+
+.catalogue-group small { font-size: .8rem; color: var(--text-secondary); font-weight: 500; }
+.catalogue-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+    gap: .8rem;
+    margin-top: .85rem;
+}
+
+.catalogue-card {
+    display: flex;
+    gap: .85rem;
+    padding: 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: .875rem;
+    text-decoration: none;
+    transition: border-color .15s, box-shadow .15s;
+}
+.catalogue-card:hover, .catalogue-card:focus-visible {
+    color: var(--text-secondary);
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+}
+
+.catalogue-logo {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    overflow: hidden;
+    border-radius: .7rem;
+    border: 1px solid var(--border);
+    background: white;
+    color: #344159;
+    font-weight: 700;
+}
+
+.catalogue-logo img { width: 3rem; height: 3rem; object-fit: contain; }
+.catalogue-info { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.catalogue-info strong { font-size: 1rem; color: var(--text-primary); }
+.catalogue-pay {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+    margin-top: auto;
+    padding-top: .65rem;
+}
+.catalogue-pay b { color: color-mix(in srgb, #12ac88 60%, var(--text-primary)); font-size: 1rem; }
+.catalogue-pay small { background: var(--background); padding: .1rem .4rem; border-radius: .4rem; }
 
 @media (max-width: 768px) {
-    .companies-page {
-        padding: 1.5rem 1rem;
-    }
-
-    .companies-page .page-header h1 {
-        font-size: 1.5rem;
-    }
-
-    .companies-grid {
-        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-        gap: 1rem;
-    }
-
-    .company-card {
-        padding: 1rem;
-    }
-
-    .company-logo {
-        width: 3rem;
-        height: 3rem;
-        font-size: 1rem;
-    }
-
-    .pagination {
-        flex-wrap: wrap;
-        gap: 0.5rem;
-    }
-
-    .page-numbers {
-        order: 3;
-        width: 100%;
-        justify-content: center;
-    }
+    .companies-page { padding: 1.5rem 1rem; }
+    .companies-page .page-header { margin-bottom: 1rem; }
+    .companies-page .page-header h1 { font-size: 1.5rem; margin: 0; }
+    .catalogue-group summary { font-size: 1rem; }
 }

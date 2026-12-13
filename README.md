@@ -1,10 +1,11 @@
-# IITR Interview Questions Platform
+# cp.iitr | Career Preparation at IIT Roorkee
 
-A collaborative platform for IIT Roorkee students to share and learn from interview experiences. Students can add interview questions, OA questions, and search through submissions from their peers.
+A student-led platform for IIT Roorkee internship and placement preparation. Students can browse company information, share interview and online assessment questions, and learn from their peers.
 
 ## Features
 
-- **Google Sign-In** - Login with your IIT Roorkee Google account (@iitr.ac.in only)
+- **Sign-in** - Use your IIT Roorkee Google or Channel-i account
+- **Prep tracks** - Switch between Internships and Placements. New questions use the active track, and earlier questions remain browsable under All questions.
 - **Access Control** - Superadmins choose which departments can log in, plus per-email allow/block lists
 - **Add Questions** - Share interview/OA questions with company, result, and suggestions
 - **Search & Filter** - Search by company, branch, name, question text, and more
@@ -18,7 +19,7 @@ A collaborative platform for IIT Roorkee students to share and learn from interv
 - **Frontend**: React 19 + Vite
 - **Backend**: Express.js 5
 - **Database**: MongoDB
-- **Authentication**: Google Sign-In (ID token verified on the server)
+- **Authentication**: IIT Roorkee Google Sign-In and Channel-i OAuth
 - **File Storage**: Cloudinary
 - **Styling**: Vanilla CSS with CSS Variables
 
@@ -26,7 +27,7 @@ A collaborative platform for IIT Roorkee students to share and learn from interv
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 20.19+ (20.x) or 22.12+
 - MongoDB (local or Atlas)
 - Google OAuth client ID (see [Google Sign-In setup](#google-sign-in-setup))
 - Cloudinary account
@@ -106,16 +107,13 @@ Only verified Google accounts on `iitr.ac.in` or a department subdomain
 (e.g. `name@cs.iitr.ac.in`) can log in. The department is read from that subdomain.
 Superadmins manage access rules in **Admin Panel → Access Control**.
 
-### Migrating from Channel-i
+## Channel-i OAuth Setup
 
-Run once against the production database before deploying:
+Set `CHANNELI_CLIENT_ID`, `CHANNELI_CLIENT_SECRET`, and `CHANNELI_REDIRECT_URI` on the server. Register the exact callback URI with Channel-i. New registrations can use `/api/auth/channeli/callback` on the API host. Existing registrations using `/api/auth/callback` can keep that URI. On Vercel, use `VITE_API_URL=/api` so the browser can use the Channel-i session on the site origin.
 
-```bash
-cd server
-node scripts/migrateToGoogleAuth.js
-```
+Off campus, students should connect to the IITR VPN with Cisco AnyConnect before choosing Channel-i. Verify from the deployed backend that it can reach Channel-i's token and user profile endpoints. [IITR VPN guide](https://www.iitr.ac.in/support/faq/userguide/How_to_connect_VPN.pdf)
 
-Existing users are matched by their institute email, so their roles and contributions carry over.
+Sign-in matches the existing account using the institute email and Channel-i enrollment number. Resolve conflicting identities with the site admins. Existing Google-migrated databases are ready for the dual-provider code. For a database that predates Google sign-in, the original normalization script is `server/scripts/migrateToGoogleAuth.js`.
 
 ## Project Structure
 
@@ -142,6 +140,8 @@ Existing users are matched by their institute email, so their roles and contribu
 
 ### Auth
 - `POST /api/auth/google` - Log in with a Google ID token
+- `GET /api/auth/channeli/start` - Start Channel-i sign-in
+- `GET /api/auth/channeli/callback` - Complete Channel-i sign-in and start a session
 - `GET /api/auth/me` - Get current user
 - `POST /api/auth/logout` - Logout
 

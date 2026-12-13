@@ -263,6 +263,15 @@ h6 { font-size: 1rem; }
 }
 
 /* Forms */
+[data-theme="dark"] select {
+  color-scheme: dark;
+}
+
+[data-theme="dark"] select option {
+  background-color: var(--surface);
+  color: var(--text-primary);
+}
+
 .form-group {
   margin-bottom: 1.25rem;
 }
@@ -354,6 +363,13 @@ h6 { font-size: 1rem; }
   color: var(--info);
 }
 
+/* Keep transparent company artwork on white in both themes. */
+:is(.company-logo, .company-header-logo, .question-detail-logo, .question-logo,
+    .selected-company-avatar, .company-item-avatar, .company-dropdown-logo, .selected-company-logo) > img,
+.logo-upload-label > img.logo-preview {
+  background-color: #fff;
+}
+
 /* Avatar */
 .avatar {
   display: inline-flex;
@@ -435,17 +451,29 @@ h6 { font-size: 1rem; }
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  width: 100%;
   padding: 0.625rem 0.75rem;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  font: inherit;
   font-size: 0.875rem;
   color: var(--text-secondary);
+  text-align: left;
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: all var(--transition-fast);
 }
 
-.dropdown-item:hover {
-  background: var(--border-light);
+.dropdown-item:hover,
+.dropdown-item:focus-visible {
+  background: var(--border);
   color: var(--text-primary);
+}
+
+.dropdown-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 /* Skeleton loader */

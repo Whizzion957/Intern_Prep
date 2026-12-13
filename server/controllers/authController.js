@@ -1,4 +1,3 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { verifyGoogleIdToken } = require('../services/googleAuth');
 const {
@@ -8,24 +7,59 @@ const {
     departmentName,
     checkAccess,
 } = require('../services/accessControl');
+const { generateToken, clearSessionCookie, withUserWriteRetry } = require('../services/authSession');
 const { logAuth } = require('../services/activityLogger');
-
-// Generate JWT Token
-const generateToken = (id) => {
-    return jwt.sign({ id }, process.env.JWT_SECRET, {
-        expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-    });
-};
 
 const IITR_HOSTED_DOMAIN = /(^|\.)iitr\.ac\.in$/;
 
-// @desc    Log in with a Google ID token from the "Sign in with Google" button
-// @route   POST /api/auth/google
-// @access  Public
+async function findOrCreateGoogleUser(payload, parsed) {
+    const googleName = parseGoogleName(payload.name);
+    // Bind a legacy account once, using an unambiguous verified institutional email.
+    // Display names are profile hints only and can never claim an account.
+    const [bound, matches] = await Promise.all([
+        User.findOne({ googleSubject: payload.sub }),
+        User.find({ email: parsed.email }).select('+googleSubject').limit(2),
+    ]);
+    const [user] = matches;
+    if (matches.length > 1 || (bound && !bound._id.equals(user?._id)) ||
+        (user?.googleSubject && user.googleSubject !== payload.sub) ||
+        (user && PLACEHOLDER_EMAIL.test(user.email) && !user.enrollmentSource)) {
+        return { conflict: true };
+    }
+    if (!user && googleName.enrollmentNumber && await User.exists({
+        enrollmentNumber: googleName.enrollmentNumber, email: PLACEHOLDER_EMAIL,
+    })) {
+        // Avoid creating a second account for students whose contributions were seeded.
+        return { conflict: true };
+    }
+    const enrollmentNumber = user?.enrollmentSource ? user.enrollmentNumber : undefined;
+    const access = await checkAccess({ email: parsed.email, enrollmentNumber }, user?.role);
+    if (!access.allowed) return { access };
+
+    const branch = departmentName(parsed.department);
+    if (user) {
+        // A concurrent first login must not overwrite an existing provider binding.
+        if (!user.googleSubject) user.$where = { googleSubject: null, email: parsed.email };
+        user.googleSubject = payload.sub;
+        user.displayPicture = payload.picture || user.displayPicture;
+        user.googleName = payload.name || null;
+        user.department = parsed.department;
+        if (!user.branch || user.branch === 'Unknown') user.branch = branch;
+        await user.save();
+        return { user };
+    }
+    return { user: await User.create({
+        email: parsed.email, signupEmail: parsed.email, googleSubject: payload.sub,
+        fullName: googleName.fullName || parsed.email, googleName: payload.name || null,
+        displayPicture: payload.picture || null, department: parsed.department, branch,
+    }) };
+}
+
+// POST /api/auth/google
 const googleLogin = async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
         const { credential } = req.body;
-
         if (!credential || typeof credential !== 'string') {
             return res.status(400).json({ message: 'Missing Google credential' });
         }
@@ -38,9 +72,8 @@ const googleLogin = async (req, res) => {
             return res.status(401).json({ message: 'Google sign-in failed. Please try again.' });
         }
 
-        // Must be a verified account managed by IITR's Google Workspace
         const parsed = parseIitrEmail(payload.email);
-        if (!payload.email_verified || !parsed || !IITR_HOSTED_DOMAIN.test(payload.hd || '')) {
+        if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.email_verified !== true || !parsed || !IITR_HOSTED_DOMAIN.test(payload.hd || '')) {
             await logAuth({ fullName: payload.email }, 'LOGIN', req, false);
             return res.status(403).json({
                 code: 'ACCESS_DENIED',
@@ -49,29 +82,11 @@ const googleLogin = async (req, res) => {
             });
         }
 
-        // IITR Google names end with the enrollment number: "NAME SURNAME 23114001"
-        const googleName = parseGoogleName(payload.name);
-
-        // Oldest account wins if an email is shared (see scripts/migrateToGoogleAuth.js)
-        let user = await User.findOne({ email: parsed.email }).sort({ createdAt: 1 });
-
-        // Take the enrollment number from the Google name unless another account owns it
-        let enrollmentNumber = user?.enrollmentNumber || null;
-        if (!enrollmentNumber && googleName.enrollmentNumber) {
-            const owner = await User.findOne({ enrollmentNumber: googleName.enrollmentNumber });
-            if (!owner) {
-                enrollmentNumber = googleName.enrollmentNumber;
-            } else if (!user && PLACEHOLDER_EMAIL.test(owner.email || '')) {
-                // Seeded placeholder for this student: claim it (keeps content credited to it)
-                user = owner;
-                enrollmentNumber = owner.enrollmentNumber;
-            } else {
-                console.warn(`Enrollment ${googleName.enrollmentNumber} in Google name of ${parsed.email} already belongs to ${owner.email}`);
-            }
+        const { user, access, conflict } = await withUserWriteRetry(() => findOrCreateGoogleUser(payload, parsed));
+        if (conflict) {
+            return res.status(409).json({ message: 'Sign in with Channel-i to verify your enrollment, or contact an admin for help linking your account.' });
         }
-
-        const access = await checkAccess({ email: parsed.email, enrollmentNumber }, user?.role);
-        if (!access.allowed) {
+        if (access) {
             await logAuth({ fullName: payload.name || parsed.email }, 'LOGIN', req, false);
             return res.status(403).json({
                 code: 'ACCESS_DENIED',
@@ -82,49 +97,22 @@ const googleLogin = async (req, res) => {
             });
         }
 
-        const branch = departmentName(parsed.department);
-
-        if (user) {
-            // Keep existing names (verified via Channel-i); refresh the rest
-            user.email = parsed.email;
-            user.fullName = user.fullName || googleName.fullName || parsed.email;
-            user.displayPicture = payload.picture || user.displayPicture;
-            user.googleName = payload.name || null;
-            user.department = parsed.department;
-            if (enrollmentNumber) {
-                user.enrollmentNumber = enrollmentNumber;
-            }
-            if (!user.branch || user.branch === 'Unknown') {
-                user.branch = branch;
-            }
-            await user.save();
-        } else {
-            user = await User.create({
-                email: parsed.email,
-                fullName: googleName.fullName || parsed.email,
-                googleName: payload.name || null,
-                displayPicture: payload.picture || null,
-                department: parsed.department,
-                branch,
-                ...(enrollmentNumber && { enrollmentNumber }),
-            });
-        }
-
         const token = generateToken(user._id);
-
         await logAuth(user, 'LOGIN', req);
-
-        res.json({ token, user });
+        clearSessionCookie(res);
+        const profile = user.toObject({ useProjection: true });
+        delete profile.googleSubject;
+        delete profile.signupEmail;
+        res.json({ token, user: profile });
     } catch (error) {
-        console.error('Google login error:', error);
+        console.error('Google login error:', error.name);
         res.status(500).json({ message: 'Login failed. Please try again.' });
     }
 };
 
-// @desc    Get current user
-// @route   GET /api/auth/me
-// @access  Private
+// GET /api/auth/me
 const getMe = async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
         const user = await User.findById(req.user._id).select('-__v');
         res.json(user);
@@ -134,19 +122,10 @@ const getMe = async (req, res) => {
     }
 };
 
-// @desc    Logout user
-// @route   POST /api/auth/logout
-// @access  Private
+// POST /api/auth/logout
 const logout = async (req, res) => {
-    // Log logout
-    if (req.user) {
-        await logAuth(req.user, 'LOGOUT', req);
-    }
-
-    res.cookie('token', '', {
-        httpOnly: true,
-        expires: new Date(0),
-    });
+    if (req.user) await logAuth(req.user, 'LOGOUT', req);
+    clearSessionCookie(res);
     res.json({ message: 'Logged out successfully' });
 };
 

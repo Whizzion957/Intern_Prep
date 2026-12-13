@@ -1,163 +1,130 @@
-import { Link } from 'react-router-dom';
+import { roundSummary } from '../utils/experience';
+import { seasonLabel } from '../utils/placements';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context';
-import { useState, useEffect } from 'react';
-import { questionAPI, adminAPI } from '../services/api';
+import TrackLink from '../components/TrackLink';
+import { questionAPI } from '../services/api';
+import { QuestionLogo, QuestionPreview } from '../components/QuestionPreview';
+import { getRememberedTrack, getTrack, TRACKS } from '../utils/tracks';
 import './Dashboard.css';
 
-const Dashboard = () => {
-    const { user, isAdmin } = useAuth();
-    const [stats, setStats] = useState(null);
-    const [recentQuestions, setRecentQuestions] = useState([]);
-    const [submissionsCount, setSubmissionsCount] = useState(0);
-    const [loading, setLoading] = useState(true);
+const ACTIONS = {
+    internship: [
+        { to: '/questions', title: 'Internship questions' },
+        { to: '/companies', title: 'Internship companies' },
+        { to: '/resources', title: 'Prep resources' },
+    ],
+    placement: [
+        { to: '/companies', title: 'Placement companies' },
+        { to: '/questions', title: 'Placement questions' },
+        { to: '/resources', title: 'Prep resources' },
+    ],
+};
 
-    // Strip HTML tags for display
-    const getPlainText = (html) => {
-        if (!html) return '';
-        return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-    };
+const shortcutIcons = {
+    '/questions': 'M4 4h16v13H9l-5 4z M9 9a3 3 0 1 1 4 2.83L12 12.5 M12 15h.01',
+    '/companies': 'M3 21h18 M5 21V3h10v18 M15 9h4v12 M9 7h2 M9 11h2 M9 15h2',
+    '/resources': 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+};
 
-    useEffect(() => {
-        loadDashboardData();
-    }, []);
+function PrepCard({ to, title, scoped = false }) {
+    const CardLink = scoped ? TrackLink : Link;
 
-    const loadDashboardData = async () => {
-        try {
-            // Get recent questions, submissions count, and stats in parallel
-            const [recentRes, submissionsRes, statsRes] = await Promise.all([
-                questionAPI.getAll({ limit: 5, sortBy: 'createdAt', sortOrder: 'desc' }),
-                questionAPI.getMySubmissionsCount(),
-                isAdmin ? adminAPI.getStats() : Promise.resolve({ data: null }),
-            ]);
+    return (
+        <CardLink to={to} className={`dashboard-action dashboard-action-${to.slice(1)}`}>
+            {shortcutIcons[to] && (
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={shortcutIcons[to]} />
+                </svg>
+            )}
+            <span>{title}</span>
+            <span className="dashboard-action-arrow" aria-hidden="true">→</span>
+        </CardLink>
+    );
+}
 
-            setRecentQuestions(recentRes.data.questions || []);
-            setSubmissionsCount(submissionsRes.data.count || 0);
+function TrackDashboard({ track }) {
+    const { user } = useAuth();
+    const recent = useQuery({
+        queryKey: ['dashboard-question-summary', user._id, track],
+        queryFn: async ({ signal }) => (await questionAPI.getAll({ track, limit: 3 }, signal)).data,
+    });
+    const submissions = useQuery({
+        queryKey: ['dashboard-submissions', user._id, track],
+        queryFn: async ({ signal }) => (await questionAPI.getMySubmissionsCount({ track }, signal)).data.count,
+    });
 
-            if (statsRes.data) {
-                setStats(statsRes.data);
-            }
-        } catch (error) {
-            console.error('Failed to load dashboard data:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const questionCount = recent.data?.pagination.total;
 
     return (
         <div className="dashboard">
             <header className="dashboard-header">
-                <div className="welcome-section">
-                    <h1>Welcome back, {user?.fullName?.split(' ')[0]}!</h1>
-                </div>
+                <h1>{TRACKS[track].label}</h1>
+                <TrackLink to="/add" className="btn btn-primary">Add a question</TrackLink>
             </header>
 
-            <div className="dashboard-grid">
-                <Link to="/add" className="action-card add-card">
-                    <div className="action-icon">
-                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <line x1="12" y1="5" x2="12" y2="19" />
-                            <line x1="5" y1="12" x2="19" y2="12" />
-                        </svg>
-                    </div>
-                    <div className="action-content">
-                        <h2>Add Question</h2>
-                        <p>Share an interview question or OA you've faced</p>
-                    </div>
-                    <div className="action-arrow">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <line x1="5" y1="12" x2="19" y2="12" />
-                            <polyline points="12 5 19 12 12 19" />
-                        </svg>
-                    </div>
-                </Link>
+            <nav className="dashboard-actions" aria-label="Preparation shortcuts">
+                {ACTIONS[track].map((action) => <PrepCard key={action.to} {...action} scoped />)}
+            </nav>
 
-                <Link to="/questions" className="action-card view-card">
-                    <div className="action-icon">
-                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <circle cx="11" cy="11" r="8" />
-                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                        </svg>
-                    </div>
-                    <div className="action-content">
-                        <h2>View Questions</h2>
-                        <p>Browse and search all interview experiences</p>
-                    </div>
-                    <div className="action-arrow">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <line x1="5" y1="12" x2="19" y2="12" />
-                            <polyline points="12 5 19 12 12 19" />
-                        </svg>
-                    </div>
-                </Link>
-            </div>
+            <section key={track} className="dashboard-recent" aria-labelledby="dashboard-recent-heading">
+                <div className="dashboard-recent-header">
+                    <h2 id="dashboard-recent-heading">Recent questions</h2>
+                    <TrackLink to="/questions" className="btn btn-ghost btn-sm">View questions</TrackLink>
+                </div>
 
-            <div className="dashboard-sections">
-                <section className="stats-section">
-                    <h3>Quick Stats</h3>
-                    {loading ? (
-                        <div className="stats-loading">
-                            <div className="skeleton" style={{ height: '4rem', width: '100%' }}></div>
-                        </div>
-                    ) : (
-                        <div className="stats-grid">
-                            <div className="stat-card">
-                                <div className="stat-value">{submissionsCount}</div>
-                                <div className="stat-label">My Submissions</div>
-                            </div>
-                            {stats && (
-                                <>
-                                    <div className="stat-card">
-                                        <div className="stat-value">{stats.totalQuestions}</div>
-                                        <div className="stat-label">Total Questions</div>
-                                    </div>
-                                    <div className="stat-card">
-                                        <div className="stat-value">{stats.totalCompanies}</div>
-                                        <div className="stat-label">Companies</div>
-                                    </div>
-                                    <div className="stat-card">
-                                        <div className="stat-value">{stats.totalUsers}</div>
-                                        <div className="stat-label">Contributors</div>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
-                </section>
+                <p className="dashboard-activity" aria-live="polite" aria-busy={recent.isPending || submissions.isPending}>
+                    <span><strong>{questionCount ?? '—'}</strong> {questionCount === 1 ? 'question' : 'questions'}</span>{' '}
+                    <span aria-hidden="true">·</span>{' '}
+                    <span><strong>{submissions.data ?? '—'}</strong> submitted by you</span>
+                </p>
 
-                {recentQuestions.length > 0 && (
-                    <section className="recent-section">
-                        <div className="section-header">
-                            <h3>Recent Questions</h3>
-                            <Link to="/questions" className="btn btn-ghost btn-sm">
-                                View All
-                            </Link>
-                        </div>
-                        <div className="recent-list">
-                            {recentQuestions.slice(0, 3).map((q) => {
-                                const plainText = getPlainText(q.question);
-                                return (
-                                    <Link to={`/questions/${q._id}`} key={q._id} className="recent-item">
-                                        <div className="recent-company">
-                                            {q.company?.name || 'Unknown Company'}
-                                        </div>
-                                        <div className="recent-question">
-                                            {plainText.length > 80 ? plainText.substring(0, 80) + '...' : plainText}
-                                        </div>
-                                        <div className="recent-meta">
-                                            <span className={`badge badge-${q.type === 'interview' ? 'primary' : q.type === 'oa' ? 'info' : 'warning'}`}>
-                                                {q.type === 'oa' ? 'OA' : q.type === 'interview' ? 'Interview' : q.otherType || 'Other'}
-                                            </span>
-                                        </div>
-                                    </Link>
-                                );
-                            })}
-                        </div>
-                    </section>
+                {recent.isPending && <div className="skeleton dashboard-recent-loading" aria-hidden="true" />}
+                {recent.isError && !recent.data && <p className="dashboard-recent-message">Recent questions couldn’t load.</p>}
+                {recent.data?.questions.length === 0 && <p className="dashboard-recent-message">No questions yet.</p>}
+
+                {recent.data?.questions.length > 0 && (
+                    <ul className="dashboard-recent-list">
+                        {recent.data.questions.map((question) => (
+                            <li key={question._id}>
+                                <TrackLink to={'/questions/' + question._id} className="dashboard-recent-item">
+                                    <QuestionLogo company={question.company} />
+                                    <span className="dashboard-recent-company">{question.company?.name || 'Unknown company'}</span>
+                                    <span className="dashboard-recent-meta">
+                                        <span className="dashboard-recent-type">
+                                            {question.assessment ? 'OA · ' + question.assessment.label : question.placement ? roundSummary(question.placement.rounds) : question.type === 'oa' ? 'OA' : question.type === 'interview' ? 'Interview' : question.otherType || 'Other'}
+                                        </span>{' '}
+                                        {question.year != null && <span className="dashboard-recent-year">{question.placement ? seasonLabel(question.placement.season) : question.year}</span>}
+                                    </span>
+                                    <QuestionPreview html={question.question} />
+                                </TrackLink>
+                            </li>
+                        ))}
+                    </ul>
                 )}
-            </div>
+            </section>
         </div>
     );
-};
+}
 
-export default Dashboard;
+export default function Dashboard() {
+    const track = getTrack(useLocation());
+    if (track) return <TrackDashboard track={track} />;
+
+    const rememberedTrack = getRememberedTrack();
+    if (rememberedTrack) return <Navigate to={TRACKS[rememberedTrack].home} replace />;
+
+    return (
+        <div className="dashboard">
+            <header className="dashboard-header">
+                <h1>What are you preparing for?</h1>
+            </header>
+            <nav className="dashboard-actions" aria-label="Preparation tracks">
+                <PrepCard to="/internships" title="Internships" />
+                <PrepCard to="/placements" title="Placements" />
+            </nav>
+        </div>
+    );
+}
 

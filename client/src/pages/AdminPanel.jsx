@@ -1,8 +1,13 @@
+import PlacementExperience from '../components/PlacementExperience';
+import QuestionReview from '../components/QuestionReview';
+import { questionPreviewText } from '../utils/sanitize';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context';
 import { CompanySearch, AccessControlPanel } from '../components';
-import { adminAPI, questionAPI } from '../services/api';
+import QuestionDestination from '../components/QuestionDestination';
+import { adminAPI } from '../services/api';
+import { getRememberedTrack, getTrack, TRACKS } from '../utils/tracks';
 import './AdminPanel.css';
 
 // IITR Google names end with the enrollment number: "AADIT KUMAR SAHOO 23114001"
@@ -18,6 +23,7 @@ const reviewNote = (user) => {
     if (!user.enrollmentNumber) {
         return fromName ? `No enrollment number; Google name says ${fromName}` : 'No enrollment number';
     }
+    if (!user.enrollmentSource) return 'Verify enrollment against institute records';
     if (fromName && fromName !== user.enrollmentNumber) {
         return `Google name says ${fromName}`;
     }
@@ -27,8 +33,10 @@ const reviewNote = (user) => {
 const USERS_PER_PAGE = 25;
 
 const AdminPanel = () => {
-    const { user, isSuperAdmin } = useAuth();
+    const { isSuperAdmin } = useAuth();
     const navigate = useNavigate();
+    const [reviewTrack, setReviewTrack] = useState(null);
+    const track = getTrack(useLocation()) || getRememberedTrack();
     const [activeTab, setActiveTab] = useState('users');
     const [users, setUsers] = useState([]);
     const [stats, setStats] = useState(null);
@@ -47,7 +55,6 @@ const AdminPanel = () => {
 
     // Add question for user form
     const [selectedUser, setSelectedUser] = useState(null);
-    const [showAddForm, setShowAddForm] = useState(false);
     const [formData, setFormData] = useState({
         company: null,
         type: 'interview',
@@ -66,7 +73,7 @@ const AdminPanel = () => {
             return;
         }
         loadInitialData();
-    }, [isSuperAdmin]);
+    }, [isSuperAdmin, navigate]);
 
     const loadInitialData = async () => {
         try {
@@ -135,7 +142,7 @@ const AdminPanel = () => {
         setSavingEnrollment(true);
         try {
             const { data } = await adminAPI.updateUserEnrollment(userId, enrollmentDraft.trim());
-            setUsers(users.map((u) => (u._id === userId ? { ...u, enrollmentNumber: data.enrollmentNumber } : u)));
+            setUsers(users.map((u) => (u._id === userId ? { ...u, enrollmentNumber: data.enrollmentNumber, enrollmentSource: data.enrollmentSource } : u)));
             setEditingUser(null);
         } catch (error) {
             alert(error.response?.data?.message || 'Failed to update enrollment number');
@@ -146,14 +153,21 @@ const AdminPanel = () => {
 
     const handleAddQuestionForUser = async (e) => {
         e.preventDefault();
-        if (!selectedUser || !formData.company || !formData.question.trim()) {
+        if (!track) return;
+        if (!selectedUser || !formData.company || !questionPreviewText(formData.question) ||
+            (formData.type === 'others' && !formData.otherType.trim())) {
             alert('Please fill all required fields');
             return;
         }
 
+        setReviewTrack(track);
+    };
+
+    const postQuestion = async () => {
         setSubmitting(true);
         try {
             await adminAPI.addQuestionForUser({
+                track,
                 userId: selectedUser._id,
                 company: formData.company._id,
                 type: formData.type,
@@ -166,7 +180,6 @@ const AdminPanel = () => {
             });
 
             alert('Question added successfully!');
-            setShowAddForm(false);
             setSelectedUser(null);
             setFormData({
                 company: null,
@@ -182,6 +195,7 @@ const AdminPanel = () => {
             console.error('Failed to add question:', error);
             alert(error.response?.data?.message || 'Failed to add question');
         } finally {
+            setReviewTrack(null);
             setSubmitting(false);
         }
     };
@@ -503,8 +517,16 @@ const AdminPanel = () => {
                             )}
                         </div>
 
-                        {selectedUser && (
+                        {selectedUser && track === 'placement' && <>
+                            <QuestionDestination track={track} />
+                            <PlacementExperience key={selectedUser._id} student={selectedUser} onPosted={() => {
+                                setSelectedUser(null);
+                                alert('Placement experience added successfully!');
+                            }} />
+                        </>}
+                        {selectedUser && track !== 'placement' && (
                             <form onSubmit={handleAddQuestionForUser}>
+                                <QuestionDestination track={track} />
                                 <div className="form-row">
                                     <div className="form-group">
                                         <label className="form-label">Type *</label>
@@ -603,14 +625,24 @@ const AdminPanel = () => {
                                 </div>
 
                                 <div className="form-actions">
-                                    <button type="submit" className="btn btn-primary" disabled={submitting}>
-                                        {submitting ? 'Adding...' : 'Add Question'}
+                                    <button type="submit" className="btn btn-primary" disabled={submitting || !track}>
+                                        {submitting ? 'Adding...' : track ? 'Submit to ' + TRACKS[track].label : 'Add Question'}
                                     </button>
                                 </div>
                             </form>
                         )}
                     </div>
                 </div>
+            )}
+            {reviewTrack && reviewTrack === track && (
+                <QuestionReview
+                    track={track}
+                    draft={formData}
+                    student={selectedUser}
+                    busy={submitting}
+                    onCancel={() => setReviewTrack(null)}
+                    onConfirm={postQuestion}
+                />
             )}
         </div>
     );

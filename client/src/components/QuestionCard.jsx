@@ -1,12 +1,11 @@
-import { Link } from 'react-router-dom';
+import { roleNames, roundSummary } from '../utils/experience';
+import { seasonLabel } from '../utils/placements';
+import Link from './TrackLink';
+import { QuestionLogo, QuestionPreview } from './QuestionPreview';
+import { isTrack, TRACKS } from '../utils/tracks';
 import './QuestionCard.css';
 
-const QuestionCard = ({ question, onEdit, onDelete, showActions = true, isVisited = false }) => {
-    const getInitials = (name) => {
-        if (!name) return '?';
-        return name.split(' ').slice(0, 2).map(n => n[0]).join('').toUpperCase();
-    };
-
+const QuestionCard = ({ question, onDelete, showActions = true, isVisited = false }) => {
     const getTypeBadge = (type, otherType) => {
         switch (type) {
             case 'interview':
@@ -20,61 +19,49 @@ const QuestionCard = ({ question, onEdit, onDelete, showActions = true, isVisite
         }
     };
 
-    // Strip HTML tags for preview text
-    const getPlainText = (html) => {
-        if (!html) return '';
-        return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-    };
-
     const monthNames = [
         'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
         'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
     ];
 
+    const { placement } = question;
     const company = question.company || {};
-    const previewText = getPlainText(question.question);
 
     return (
         <article className={`question-card card ${isVisited ? 'visited' : ''}`}>
             <div className="question-card-header">
                 <div className="company-info">
-                    <div className="company-avatar">
-                        {company.logo ? (
-                            <img src={company.logo} alt={company.name} />
-                        ) : (
-                            <span>{getInitials(company.name)}</span>
-                        )}
-                    </div>
+                    <QuestionLogo company={company} />
                     <div className="company-details">
-                        <h3 className="company-name">
+                        <h3 className="question-card-name">
                             {company.name}
                             {question.questionNumber && (
                                 <span className="question-number">#{question.questionNumber}</span>
                             )}
                         </h3>
                         <span className="question-date">
-                            {monthNames[question.month - 1]} {question.year}
+                            {placement ? seasonLabel(placement.season) : monthNames[question.month - 1] + ' ' + question.year}
                         </span>
                     </div>
                 </div>
-                <div className="question-badges">
-                    {isVisited && (
-                        <span className="visited-badge" title="You've viewed this question">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                            </svg>
-                        </span>
-                    )}
-                    {getTypeBadge(question.type, question.otherType)}
-                </div>
+                {isVisited && (
+                    <span className="visited-badge" title="You've viewed this question">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                        </svg>
+                    </span>
+                )}
+            </div>
+            <div className="question-badges">
+                {isTrack(question.track) && <span className="badge badge-info">{TRACKS[question.track].label}</span>}
+                {question.assessment ? <span className="badge badge-primary oa-badge">Shared OA · {question.assessment.label}</span>
+                    : placement ? <span className="badge badge-primary">{roundSummary(placement.rounds)}</span>
+                    : getTypeBadge(question.type, question.otherType)}
             </div>
 
-            <Link to={`/questions/${question._id}`} className="question-content">
-                <p className="question-text">
-                    {previewText.length > 200
-                        ? previewText.substring(0, 200) + '...'
-                        : previewText}
-                </p>
+            <Link to={`/questions/${question._id}${question.itemId ? "#item-" + question.itemId : ""}`} className="question-card-content">
+                {placement && <span className="experience-summary" title={roleNames(placement.roles)}>{roleNames(placement.roles)}</span>}
+                <QuestionPreview html={question.question || placement?.rounds.find(round => round.question)?.question} />
             </Link>
 
             <div className="question-card-footer">
@@ -82,14 +69,15 @@ const QuestionCard = ({ question, onEdit, onDelete, showActions = true, isVisite
                     <span className="meta-text">
                         Added {new Date(question.createdAt).toLocaleDateString()}
                     </span>
-                    {question.owner?.fullName && (
-                        <span className="meta-owner">
+                    {question.assessment && question.itemCount > 0 && <span>{question.itemCount} {question.itemCount === 1 ? 'question' : 'questions'}</span>}
+                    {!question.assessment && question.owner?.fullName && (
+                        <span className="question-card-owner">
                             by {question.owner.fullName}
                         </span>
                     )}
                 </div>
 
-                {showActions && (
+                {showActions && !question.assessment && (
                     <div className="question-actions">
                         <Link
                             to={`/questions/${question._id}/edit`}

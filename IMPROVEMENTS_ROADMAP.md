@@ -23,7 +23,7 @@ This document outlines all recommended improvements for security, scalability, a
 | Action | User Limit | Admin Limit |
 |--------|------------|-------------|
 | Questions | 10/day | 50/day |
-| Companies | 5/day | 25/day |
+| Companies | 5/day | 25/day (250/day for superadmins) |
 | Tips | 20/day | 100/day |
 
 **Features:**

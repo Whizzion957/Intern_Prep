@@ -1,5 +1,8 @@
+import ReportButton from '../components/ReportButton';
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import Link from '../components/TrackLink';
+import { getTrack, withTrack } from '../utils/tracks';
 import DOMPurify from 'dompurify';
 import { useAuth } from '../context';
 import { resourceAPI } from '../services/api';
@@ -8,32 +11,27 @@ import './ResourceDetail.css';
 const ResourceDetail = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const track = getTrack(useLocation());
     const { user, isAdmin, isSuperAdmin } = useAuth();
     const [resource, setResource] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
     useEffect(() => {
-        loadResource();
+        let active = true;
+        resourceAPI.getById(id)
+            .then(({ data }) => { if (active) { setResource(data); setError(null); } })
+            .catch(err => { if (active) setError(err.response?.data?.message || 'Failed to load resource'); })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
     }, [id]);
-
-    const loadResource = async () => {
-        try {
-            const { data } = await resourceAPI.getById(id);
-            setResource(data);
-        } catch (err) {
-            setError(err.response?.data?.message || 'Failed to load resource');
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleDelete = async () => {
         if (!window.confirm('Are you sure you want to delete this resource?')) return;
 
         try {
             await resourceAPI.delete(resource._id);
-            navigate('/resources', { replace: true });
+            navigate(withTrack('/resources', track), { replace: true });
         } catch (err) {
             console.error('Failed to delete:', err);
             alert('Failed to delete resource');
@@ -56,7 +54,7 @@ const ResourceDetail = () => {
                 <div className="error-state">
                     <h2>Oops!</h2>
                     <p>{error || 'Resource not found'}</p>
-                    <button className="btn btn-primary" onClick={() => navigate('/resources')}>
+                    <button className="btn btn-primary" onClick={() => navigate(withTrack('/resources', track))}>
                         Back to Resources
                     </button>
                 </div>
@@ -102,6 +100,7 @@ const ResourceDetail = () => {
                     </div>
                     
                     <div className="resource-meta">
+                        <ReportButton subject={resource.title} />
                         <span className="badge badge-primary category-badge">{resource.category}</span>
                         <span className="meta-divider">•</span>
                         <div className="meta-user">

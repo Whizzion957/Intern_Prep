@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { logsAPI } from '../services/api';
 import './ActivityLogs.css';
 
@@ -42,11 +42,7 @@ const ActivityLogs = () => {
     }, []);
 
     // Fetch logs
-    useEffect(() => {
-        fetchLogs();
-    }, [pagination.page, filters]);
-
-    const fetchLogs = async () => {
+    const fetchLogs = useCallback(async () => {
         try {
             setLoading(true);
             const params = {
@@ -72,7 +68,11 @@ const ActivityLogs = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [pagination.page, pagination.limit, filters]);
+
+    useEffect(() => {
+        fetchLogs();
+    }, [fetchLogs]);
 
     const handleFilterChange = (key, value) => {
         setFilters(prev => ({ ...prev, [key]: value }));

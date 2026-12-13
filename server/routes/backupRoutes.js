@@ -10,12 +10,18 @@
 const express = require('express');
 const router = express.Router();
 const { runBackup, listBackups } = require('../services/backup');
-const { protect, superAdmin } = require('../middleware/auth');
+const { protect } = require('../middleware/auth');
 
 // Environment variables for backup
 const SOURCE_URI = process.env.MONGODB_URI || process.env.MONGO_URI;
 const BACKUP_URI = process.env.BACKUP_MONGO_URI;
 const CRON_SECRET = process.env.CRON_SECRET;
+function authorized(header) {
+    if (!CRON_SECRET?.trim() || !header) return false;
+    const expected = Buffer.from('Bearer ' + CRON_SECRET);
+    const actual = Buffer.from(header);
+    return actual.length === expected.length && require('node:crypto').timingSafeEqual(actual, expected);
+}
 
 /**
  * Verify cron secret for automated jobs
@@ -24,7 +30,7 @@ const verifyCronSecret = (req, res, next) => {
     const authHeader = req.headers.authorization;
 
     // Check for cron secret
-    if (authHeader === `Bearer ${CRON_SECRET}`) {
+    if (authorized(authHeader)) {
         return next();
     }
 
@@ -60,10 +66,10 @@ router.post('/daily', verifyCronSecret, async (req, res) => {
             ...result,
         });
     } catch (error) {
-        console.error('Daily backup error:', error);
+        console.error('Daily backup error:', error.name);
         res.status(500).json({
             error: 'Backup failed',
-            message: error.message
+            message: 'Backup operation failed'
         });
     }
 });
@@ -91,10 +97,10 @@ router.post('/monthly', verifyCronSecret, async (req, res) => {
             ...result,
         });
     } catch (error) {
-        console.error('Monthly backup error:', error);
+        console.error('Monthly backup error:', error.name);
         res.status(500).json({
             error: 'Backup failed',
-            message: error.message
+            message: 'Backup operation failed'
         });
     }
 });
@@ -131,10 +137,10 @@ router.get('/list', protect, async (req, res) => {
             })),
         });
     } catch (error) {
-        console.error('List backups error:', error);
+        console.error('List backups error:', error.name);
         res.status(500).json({
             error: 'Failed to list backups',
-            message: error.message
+            message: 'Backup operation failed'
         });
     }
 });
@@ -153,10 +159,10 @@ router.get('/status', protect, async (req, res) => {
         res.json({
             configured: !!BACKUP_URI,
             sourceConfigured: !!SOURCE_URI,
-            cronSecretConfigured: !!CRON_SECRET,
+            cronSecretConfigured: !!CRON_SECRET?.trim(),
         });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: 'Backup operation failed' });
     }
 });
 
@@ -167,7 +173,7 @@ router.get('/status', protect, async (req, res) => {
  */
 router.get('/ping', (req, res) => {
     const authHeader = req.headers.authorization;
-    const isAuthorized = authHeader === `Bearer ${CRON_SECRET}`;
+    const isAuthorized = authorized(authHeader);
 
     res.json({
         status: 'ok',

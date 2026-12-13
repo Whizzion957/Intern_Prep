@@ -1,54 +1,68 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context';
 import { QuestionCard } from '../components';
 import { questionAPI, companyAPI } from '../services/api';
+import { seasonLabel } from '../utils/placements';
+import { getTrack } from '../utils/tracks';
 import './ViewQuestions.css';
 
 const ViewQuestions = () => {
     const { user } = useAuth();
+    const track = getTrack(useLocation());
+    const heading = track === 'internship' ? 'Internship questions' : track === 'placement' ? 'Placement questions' : 'All questions';
     const [searchParams, setSearchParams] = useSearchParams();
-    const [questions, setQuestions] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [pagination, setPagination] = useState({
-        page: parseInt(searchParams.get('page')) || 1,
-        pages: 1,
-        total: 0
-    });
-
-    // Company filter refs and state
-    const companyDropdownRef = useRef(null);
-    const [companySearch, setCompanySearch] = useState('');
-    const [companyResults, setCompanyResults] = useState([]);
-    const [selectedCompany, setSelectedCompany] = useState(null);
-    const [companySearchLoading, setCompanySearchLoading] = useState(false);
-    const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
-    const [visitedQuestions, setVisitedQuestions] = useState([]);
-
-    const [filters, setFilters] = useState({
+    const queryClient = useQueryClient();
+    const page = Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1);
+    const filters = {
         search: searchParams.get('search') || '',
         company: searchParams.get('company') || '',
         type: searchParams.get('type') || '',
-        year: searchParams.get('year') || '',
+        year: track === 'placement' ? '' : searchParams.get('year') || '',
+        season: track === 'placement' ? searchParams.get('season') || '' : '',
+        role: track === 'placement' ? searchParams.get('role') || '' : '',
         sortBy: searchParams.get('sortBy') || 'createdAt',
         sortOrder: searchParams.get('sortOrder') || 'desc',
+    };
+
+    const { data: options, isError: filterError, refetch: reloadFilters } = useQuery({
+        queryKey: ['placement-filters', filters.company, filters.season],
+        queryFn: async ({ signal }) => (await questionAPI.placementFilters({
+            company: filters.company, season: filters.season,
+        }, signal)).data,
+        enabled: track === 'placement',
     });
+    const companyDropdownRef = useRef(null);
+    const [companySearch, setCompanySearch] = useState('');
+    const [companyResults, setCompanyResults] = useState([]);
+    const [companySearchLoading, setCompanySearchLoading] = useState(false);
+    const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
+    const [companySelection, setCompanySelection] = useState(null);
 
-    // Sync filters to URL for browser history support
-    useEffect(() => {
-        const params = new URLSearchParams();
-        if (filters.search) params.set('search', filters.search);
-        if (filters.company) params.set('company', filters.company);
-        if (filters.type) params.set('type', filters.type);
-        if (filters.year) params.set('year', filters.year);
-        if (filters.sortBy !== 'createdAt') params.set('sortBy', filters.sortBy);
-        if (filters.sortOrder !== 'desc') params.set('sortOrder', filters.sortOrder);
-        if (pagination.page > 1) params.set('page', pagination.page.toString());
+    const { data, isPending: loading, isError } = useQuery({
+        queryKey: ['questions', user._id, track, filters, page],
+        queryFn: async ({ signal }) => {
+            const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+            if (track) params.track = track;
+            return (await questionAPI.getAll({ ...params, page, limit: 12 }, signal)).data;
+        },
+    });
+    const { data: visitedQuestions = [] } = useQuery({
+        queryKey: ['visited-questions', user._id],
+        queryFn: async () => (await questionAPI.getVisited()).data,
+        staleTime: 0,
+    });
+    const cachedCompany = companySelection?._id === filters.company ? companySelection : null;
+    const { data: linkedCompany } = useQuery({
+        queryKey: ['question-filter-company', user._id, filters.company],
+        queryFn: async ({ signal }) => (await companyAPI.getById(filters.company, signal)).data,
+        enabled: Boolean(filters.company && !cachedCompany),
+    });
+    const selectedCompany = cachedCompany || linkedCompany;
+    const questions = data?.questions ?? [];
+    const pagination = data?.pagination ?? { page, pages: 1, total: 0 };
 
-        setSearchParams(params, { replace: true });
-    }, [filters, pagination.page]);
-
-    // Close company dropdown on outside click
     useEffect(() => {
         const handleClickOutside = (event) => {
             if (companyDropdownRef.current && !companyDropdownRef.current.contains(event.target)) {
@@ -60,108 +74,54 @@ const ViewQuestions = () => {
     }, []);
 
     useEffect(() => {
-        loadQuestions();
-    }, [filters, pagination.page]);
-
-    // Load visited questions on mount
-    useEffect(() => {
-        const loadVisited = async () => {
-            if (user) {
-                try {
-                    const { data } = await questionAPI.getVisited();
-                    setVisitedQuestions(data || []);
-                } catch (error) {
-                    console.error('Failed to load visited questions:', error);
-                }
-            }
-        };
-        loadVisited();
-    }, [user]);
-
-    // Company search with debounce
-    useEffect(() => {
-        if (companySearch.length < 1) {
-            setCompanyResults([]);
-            return;
-        }
-
+        if (!companySearch.trim()) return;
+        const controller = new AbortController();
         const timer = setTimeout(async () => {
             setCompanySearchLoading(true);
             try {
-                const { data } = await companyAPI.getAll(companySearch);
+                const { data } = await companyAPI.getAll(companySearch, 1, controller.signal);
                 setCompanyResults(data.companies || data || []);
-            } catch (error) {
-                console.error('Company search error:', error);
-                setCompanyResults([]);
+            } catch {
+                if (!controller.signal.aborted) setCompanyResults([]);
             } finally {
-                setCompanySearchLoading(false);
+                if (!controller.signal.aborted) setCompanySearchLoading(false);
             }
         }, 200);
 
-        return () => clearTimeout(timer);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, [companySearch]);
 
-    const loadQuestions = async () => {
-        setLoading(true);
-        try {
-            const params = {
-                ...filters,
-                page: pagination.page,
-                limit: 12,
-            };
-
-            // Remove empty params
-            Object.keys(params).forEach(key => {
-                if (!params[key]) delete params[key];
-            });
-
-            const { data } = await questionAPI.getAll(params);
-            setQuestions(data.questions);
-            setPagination(data.pagination);
-        } catch (error) {
-            console.error('Failed to load questions:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleSearch = (e) => {
-        const value = e.target.value;
-        setFilters((prev) => ({ ...prev, search: value }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
-    };
-
     const handleFilterChange = (key, value) => {
-        setFilters((prev) => ({ ...prev, [key]: value }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
+        const params = new URLSearchParams(searchParams);
+        params.delete('page');
+        if (key === 'company' || key === 'season') params.delete('role');
+        if (key === 'company') params.delete('season');
+        if (value) params.set(key, value);
+        else params.delete(key);
+        setSearchParams(params, { replace: key === 'search' });
     };
 
     const handleCompanySelect = (company) => {
-        setSelectedCompany(company);
-        setFilters((prev) => ({ ...prev, company: company._id }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
+        setCompanySelection(company);
+        handleFilterChange('company', company._id);
         setCompanySearch('');
         setCompanyResults([]);
+        setCompanySearchLoading(false);
         setShowCompanyDropdown(false);
     };
 
-    const clearCompanyFilter = () => {
-        setSelectedCompany(null);
-        setFilters((prev) => ({ ...prev, company: '' }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
-    };
+    const clearCompanyFilter = () => handleFilterChange('company', '');
 
-    const clearFilters = () => {
-        setFilters({
-            search: '',
-            company: '',
-            type: '',
-            year: '',
-            sortBy: 'createdAt',
-            sortOrder: 'desc',
-        });
-        setSelectedCompany(null);
-        setPagination((prev) => ({ ...prev, page: 1 }));
+    const clearFilters = () => setSearchParams(track ? { track } : {});
+
+    const changePage = (nextPage) => {
+        const params = new URLSearchParams(searchParams);
+        if (nextPage > 1) params.set('page', String(nextPage));
+        else params.delete('page');
+        setSearchParams(params);
     };
 
     const handleDelete = async (question) => {
@@ -169,7 +129,8 @@ const ViewQuestions = () => {
 
         try {
             await questionAPI.delete(question._id);
-            loadQuestions();
+            await queryClient.invalidateQueries({ queryKey: ['questions'] });
+            queryClient.invalidateQueries({ queryKey: ['placement-filters'] });
         } catch (error) {
             console.error('Failed to delete:', error);
             alert('Failed to delete question');
@@ -183,14 +144,20 @@ const ViewQuestions = () => {
 
     const currentYear = new Date().getFullYear();
     const years = Array.from({ length: 10 }, (_, i) => currentYear - i);
-
-    const hasActiveFilters = filters.search || filters.type || filters.year || filters.company;
+    const hasActiveFilters = filters.role || filters.season || filters.search || filters.type || filters.year || filters.company ||
+        filters.sortBy !== 'createdAt' || filters.sortOrder !== 'desc';
+    const allParams = new URLSearchParams(searchParams);
+    allParams.delete('track');
+    allParams.delete('season');
+    allParams.delete('role');
+    allParams.delete('page');
+    const allQuestions = { pathname: '/questions', search: allParams.toString() };
 
     return (
         <div className="view-questions-page">
             <header className="page-header">
-                <h1>Interview Questions</h1>
-                <p>Browse and search all interview experiences shared by IITR students</p>
+                <h1>{heading}</h1>
+                {track && <Link to={allQuestions} className="btn btn-secondary btn-sm">All questions</Link>}
             </header>
 
             {/* Search Bar */}
@@ -204,7 +171,7 @@ const ViewQuestions = () => {
                         type="text"
                         placeholder="Search questions, companies, or claimed users..."
                         value={filters.search}
-                        onChange={handleSearch}
+                        onChange={(event) => handleFilterChange('search', event.target.value)}
                     />
                     {filters.search && (
                         <button className="clear-search" onClick={() => handleFilterChange('search', '')}>
@@ -239,6 +206,9 @@ const ViewQuestions = () => {
 
             {/* Filters - Always Visible */}
             <div className="filters-panel">
+                {track === 'placement' && filterError && <p role="alert">
+                    Could not load role and season filters. <button className="btn btn-ghost" onClick={() => reloadFilters()}>Retry</button>
+                </p>}
                 <div className="filters-row">
                     {/* Company Search Filter */}
                     <div className="filter-group company-filter-group" ref={companyDropdownRef}>
@@ -251,6 +221,8 @@ const ViewQuestions = () => {
                                 value={companySearch}
                                 onChange={(e) => {
                                     setCompanySearch(e.target.value);
+                                    setCompanyResults([]);
+                                    setCompanySearchLoading(false);
                                     setShowCompanyDropdown(true);
                                 }}
                                 onFocus={() => setShowCompanyDropdown(true)}
@@ -296,7 +268,22 @@ const ViewQuestions = () => {
                         </select>
                     </div>
 
-                    <div className="filter-group">
+                    {track === 'placement' ? <>
+                        <div className="filter-group">
+                            <label htmlFor="experience-season">Season</label>
+                            <select id="experience-season" value={filters.season} onChange={e => handleFilterChange('season', e.target.value)}>
+                                <option value="">All seasons</option>
+                                {options?.seasons.map(year => <option key={year} value={year}>{seasonLabel(year)}</option>)}
+                            </select>
+                        </div>
+                        <div className="filter-group">
+                            <label htmlFor="experience-role">Role</label>
+                            <select id="experience-role" value={filters.role} onChange={e => handleFilterChange('role', e.target.value)}>
+                                <option value="">All roles</option>
+                                {options?.roles.map(role => <option key={role}>{role}</option>)}
+                            </select>
+                        </div>
+                    </> : <div className="filter-group">
                         <label>Year</label>
                         <select
                             value={filters.year}
@@ -307,7 +294,7 @@ const ViewQuestions = () => {
                                 <option key={year} value={year}>{year}</option>
                             ))}
                         </select>
-                    </div>
+                    </div>}
 
                     <div className="filter-group">
                         <label>Sort By</label>
@@ -316,7 +303,7 @@ const ViewQuestions = () => {
                             onChange={(e) => handleFilterChange('sortBy', e.target.value)}
                         >
                             <option value="createdAt">Date Added</option>
-                            <option value="year">Interview Year</option>
+                            <option value="year">{track === 'placement' ? 'Placement season' : 'Interview Year'}</option>
                             <option value="company">Company</option>
                         </select>
                     </div>
@@ -356,6 +343,8 @@ const ViewQuestions = () => {
                         </div>
                     ))}
                 </div>
+            ) : isError ? (
+                <div className="no-results" role="alert">Questions couldn’t load. Check your connection or try a different filter.</div>
             ) : questions.length === 0 ? (
                 <div className="no-results">
                     <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -384,7 +373,7 @@ const ViewQuestions = () => {
                             <button
                                 className="btn btn-outline btn-sm"
                                 disabled={pagination.page === 1}
-                                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
+                                onClick={() => changePage(page - 1)}
                             >
                                 Previous
                             </button>
@@ -394,7 +383,7 @@ const ViewQuestions = () => {
                             <button
                                 className="btn btn-outline btn-sm"
                                 disabled={pagination.page === pagination.pages}
-                                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
+                                onClick={() => changePage(page + 1)}
                             >
                                 Next
                             </button>
