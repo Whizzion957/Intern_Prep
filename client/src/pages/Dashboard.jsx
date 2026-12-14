@@ -93,7 +93,7 @@ function TrackDashboard({ track }) {
                                     <span className="dashboard-recent-company">{question.company?.name || 'Unknown company'}</span>
                                     <span className="dashboard-recent-meta">
                                         <span className="dashboard-recent-type">
-                                            {question.assessment ? 'OA · ' + question.assessment.label : question.placement ? roundSummary(question.placement.rounds) : question.type === 'oa' ? 'OA' : question.type === 'interview' ? 'Interview' : question.otherType || 'Other'}
+                                            {question.assessment ? 'Shared OA' : question.placement ? roundSummary(question.placement.rounds) : question.type === 'oa' ? 'OA' : question.type === 'interview' ? 'Interview' : question.otherType || 'Other'}
                                         </span>{' '}
                                         {question.year != null && <span className="dashboard-recent-year">{question.placement ? seasonLabel(question.placement.season) : question.year}</span>}
                                     </span>

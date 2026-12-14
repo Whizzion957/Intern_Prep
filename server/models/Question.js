@@ -17,12 +17,15 @@ const placementSchema = new mongoose.Schema({
 const itemSchema = new mongoose.Schema({
     author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     body: { type: String, required: true },
+    roleKeys: { type: [String], default: undefined },
+    month: Number, year: Number, duration: Number,
     digest: { type: String, required: true },
 }, { timestamps: true });
 
 const assessmentSchema = new mongoose.Schema({
     label: { type: String, required: true, maxlength: 80 },
-    slug: { type: String, required: true },
+    slug: String,
+    legacyRoleKeys: { type: [String], default: undefined },
     duration: { type: Number, min: 1, max: 1440 },
     items: [itemSchema],
 }, { _id: false });
@@ -125,8 +128,8 @@ questionSchema.index({ track: 1, createdAt: -1 });         // Track questions an
 
 questionSchema.index({ track: 1, 'placement.season': -1, 'placement.roles.name': 1 });
 
-questionSchema.index({ company: 1, year: 1, 'assessment.slug': 1 }, {
-    unique: true, partialFilterExpression: { 'assessment.slug': { $exists: true } },
+questionSchema.index({ company: 1, 'placement.season': 1 }, {
+    unique: true, partialFilterExpression: { track: 'placement', assessment: { $exists: true } },
 });
 questionSchema.index({ 'assessment.items.author': 1 }, { sparse: true });
 

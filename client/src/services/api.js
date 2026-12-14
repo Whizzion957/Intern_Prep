@@ -103,9 +103,10 @@ export const assessmentAPI = {
     create: data => api.post('/assessments', data),
     confirm: (id, results) => api.put('/assessments/' + id + '/participation', { results }),
     withdraw: id => api.delete('/assessments/' + id + '/participation'),
-    add: (id, body) => api.post('/assessments/' + id + '/items', { body }),
+    add: (id, data) => api.post('/assessments/' + id + '/items', data),
+    recipients: (search, exclude, signal) => api.get('/assessments/recipients', { params: { search, exclude }, signal }),
     edit: (id, item, body) => api.patch('/assessments/' + id + '/items/' + item, { body }),
-    transfer: (id, item, identifier) => api.put('/assessments/' + id + '/items/' + item + '/transfer', { identifier }),
+    transfer: (id, item, userId) => api.put('/assessments/' + id + '/items/' + item + '/transfer', { userId }),
     reply: (id, item, body) => api.post('/assessments/' + id + '/items/' + item + '/solutions', { body }),
     editReply: (id, reply, body) => api.patch('/assessments/' + id + '/solutions/' + reply, { body }),
 };

@@ -22,24 +22,22 @@ router.use(protect);
 router.get('/', async (req, res) => {
     const { company, season } = req.query;
     if (!isObjectIdOrHexString(company) || !Number.isInteger(Number(season))) return bad(res, 'Choose a company and season.');
-    const sets = await Question.find({ ...scope, company, year: Number(season) })
-        .select('assessment.label assessment.duration assessment.items._id placement.roles placement.rounds.month placement.rounds.year')
-        .sort({ createdAt: 1 }).lean();
-    const counts = await Participation.aggregate([
-        { $match: { assessment: { $in: sets.map(set => set._id) } } },
-        { $group: { _id: '$assessment', count: { $sum: 1 } } },
-    ]);
-    res.json(sets.map(({ _id, assessment, placement }) => ({
-        _id, label: assessment.label, duration: assessment.duration, roles: placement.roles,
-        month: placement.rounds[0]?.month, year: placement.rounds[0]?.year,
-        questions: assessment.items.length, confirmations: counts.find(c => c._id.equals(_id))?.count || 0,
-    })));
+    const oa = await Question.findOne({ ...scope, company, 'placement.season': Number(season) }).select('_id').lean();
+    res.json(oa ? [oa] : []);
+});
+
+router.get('/recipients', admin, async (req, res) => {
+    const search = String(req.query.search || '').trim();
+    if (search.length < 2 || search.length > 80) return bad(res, 'Enter 2 to 80 characters.');
+    const pattern = new RegExp(search.replace(/[^a-zA-Z0-9 ]/g, char => '\\' + char), 'i');
+    const filter = { $or: ['fullName', 'enrollmentNumber', 'email'].map(field => ({ [field]: pattern })) };
+    if (isObjectIdOrHexString(req.query.exclude)) filter._id = { $ne: req.query.exclude };
+    res.json(await User.find(filter).select('fullName enrollmentNumber branch').sort({ fullName: 1 }).limit(10).lean());
 });
 
 router.post('/', createRateLimiter('questions'), async (req, res) => {
-    const { company, season, roles, month, year, label, duration, body, userId } = req.body;
-    if (!isObjectIdOrHexString(company) || !Array.isArray(roles) || typeof label !== 'string' ||
-        !label.trim() || label.trim().length > 80) return bad(res, 'Enter a set name, company and roles.');
+    const { company, season, roles, month, year, duration, body, userId } = req.body;
+    if (!isObjectIdOrHexString(company) || !Array.isArray(roles)) return bad(res, 'Choose a company and roles.');
     if (duration != null && (!Number.isInteger(duration) || duration < 1 || duration > 1440)) {
         return bad(res, 'Enter duration in minutes from 1 to 1440.');
     }
@@ -51,20 +49,30 @@ router.post('/', createRateLimiter('questions'), async (req, res) => {
         if (!owner) return bad(res, 'Student not found.');
     }
     const item = contribution(body, owner._id);
-    if (!item) return bad(res, 'Enter the first question.');
+    if (!item) return bad(res, 'Describe your OA experience.');
     const employer = await Company.findById(company);
     if (!employer) return bad(res, 'Company not found.');
     const fields = experienceFields({ season, roles, rounds: [{
-        type: 'oa', stage: label, month, year, roleKeys: roles.map(r => r?.key), question: item.body,
+        type: 'oa', stage: 'Shared OA', month, year, roleKeys: roles.map(r => r?.key), question: item.body,
     }] }, employer);
     if (fields.error) return bad(res, fields.error);
     // The text belongs to the individually attributed item, never a copy in a round.
     delete fields.placement.rounds[0].question;
     const last = await Question.findOne({ company }).sort({ questionNumber: -1 }).select('questionNumber');
-    const set = await Question.create({
-        ...fields, company, track: 'placement', submittedBy: owner._id, questionNumber: (last?.questionNumber || 0) + 1,
-        assessment: { label: label.trim(), slug: label.trim().replace(/\s+/g, ' ').toLowerCase(), duration, items: [item] },
-    });
+    Object.assign(item, { roleKeys: fields.placement.rounds[0].roleKeys, month, year, duration });
+    if (Question.db.readyState === 1) await Question.init();
+    let set;
+    try {
+        set = await Question.create({
+            ...fields, company, track: 'placement', submittedBy: owner._id, questionNumber: (last?.questionNumber || 0) + 1,
+            assessment: { label: 'Shared OA', duration, items: [item] },
+        });
+    } catch (error) {
+        if (error.code !== 11000) throw error;
+        const existing = await Question.findOne({ ...scope, company, 'placement.season': season }).select('_id');
+        if (!existing) throw error;
+        return res.status(409).json({ assessmentId: existing._id, message: 'An OA already exists. Add your experience to it.' });
+    }
     await reportMissingRoles(set, employer, req.user);
     await logQuestion(req.user, 'QUESTION_CREATE', set, req);
     res.status(201).json({ _id: set._id, label: set.assessment.label });
@@ -73,7 +81,7 @@ router.post('/', createRateLimiter('questions'), async (req, res) => {
 router.use('/:id', async (req, res, next) => {
     if (!isObjectIdOrHexString(req.params.id)) return missing(res);
     const set = await Question.findOne({ ...scope, _id: req.params.id })
-        .select('placement.roles assessment.label assessment.items._id assessment.items.author company questionNumber');
+        .select('placement assessment.legacyRoleKeys assessment.label assessment.items._id assessment.items.author company questionNumber');
     if (!set) return missing(res);
     req.assessment = set;
     next();
@@ -86,7 +94,24 @@ router.get('/:id', async (req, res) => {
         Participation.find({ assessment: id }).populate('student', identity).sort({ createdAt: 1 }).lean(),
         Solution.find({ assessment: id }).populate('author', identity).sort({ createdAt: 1 }).lean(),
     ]);
-    res.json({ ...set, participants, solutions });
+    const people = new Map();
+    for (const entry of participants) {
+        if (entry.student) people.set(String(entry.student._id), { ...entry, confirmed: true, contributor: false });
+    }
+    const first = set.placement.rounds[0];
+    for (const item of set.assessment.items) {
+        if (!item.roleKeys) {
+            item.roleKeys = set.assessment.legacyRoleKeys || first.roleKeys;
+            item.month = first.month;
+            item.year = first.year;
+            item.duration = set.assessment.duration;
+        }
+        if (!item.author) continue;
+        const key = String(item.author._id);
+        const person = people.get(key) || { student: item.author, _id: key, confirmed: false, results: [] };
+        people.set(key, { ...person, contributor: true });
+    }
+    res.json({ ...set, participants: [...people.values()], solutions });
 });
 
 router.put('/:id/participation', async (req, res) => {
@@ -103,11 +128,48 @@ router.delete('/:id/participation', async (req, res) => {
 });
 
 router.post('/:id/items', createRateLimiter('questions'), async (req, res) => {
-    const item = contribution(req.body.body, req.user._id);
-    if (!item) return bad(res, 'Enter the question.');
-    const result = await Question.updateOne({ _id: req.params.id, 'assessment.items.digest': { $ne: item.digest } },
-        { $push: { 'assessment.items': item } }, { runValidators: true });
-    if (!result.modifiedCount) return res.status(409).json({ message: 'This question is already in the set.' });
+    const set = req.assessment;
+    const { userId, month, year, duration, roles } = req.body;
+    if (userId && req.user.role !== 'superadmin') return res.sendStatus(403);
+    if (userId && (!isObjectIdOrHexString(userId) || !await User.exists({ _id: userId }))) return bad(res, 'Invalid student.');
+    const item = contribution(req.body.body, userId || req.user._id);
+    if (!item) return bad(res, 'Describe your OA experience.');
+    if (duration != null && (!Number.isInteger(duration) || duration < 1 || duration > 1440)) {
+        return bad(res, 'Enter duration in minutes from 1 to 1440.');
+    }
+    const { season, roles: previous } = set.placement;
+    const filter = { _id: set._id, 'assessment.items.digest': { $ne: item.digest } };
+    const update = { $push: { 'assessment.items': item } };
+    let employer;
+    item.roleKeys = previous.map(role => role.key);
+    if (roles !== undefined || month != null || year != null) {
+        if (!Array.isArray(roles)) return bad(res, 'Choose roles.');
+        employer = await Company.findById(set.company);
+        if (!employer) return bad(res, 'Company not found.');
+        const fields = experienceFields({ season, roles, rounds: [{
+            type: 'oa', stage: 'Shared OA', month, year, roleKeys: roles.map(r => r?.key), question: item.body,
+        }] }, employer, set);
+        if (fields.error) return bad(res, fields.error);
+        const extra = [];
+        item.roleKeys = [];
+        for (const role of fields.placement.roles) {
+            const existing = previous.find(r => r.name.toLowerCase() === role.name.toLowerCase());
+            if (!existing && previous.some(r => r.key === role.key)) return bad(res, 'Conflicting role key.');
+            if (!existing) extra.push(role);
+            item.roleKeys.push(existing?.key || role.key);
+        }
+        if (extra.length) {
+            filter['placement.roles'] = { $size: previous.length };
+            update.$push['placement.roles'] = { $each: extra };
+            update.$push['placement.rounds.0.roleKeys'] = { $each: extra.map(r => r.key) };
+            if (!set.assessment.legacyRoleKeys) update.$set = { 'assessment.legacyRoleKeys': previous.map(r => r.key) };
+            set.placement.roles.push(...extra);
+        }
+    }
+    Object.assign(item, { month, year, duration });
+    const result = await Question.updateOne(filter, update, { runValidators: true });
+    if (!result.modifiedCount) return res.status(409).json({ message: 'Duplicate experience or roles changed. Check the OA and retry.' });
+    if (employer && update.$push['placement.roles']) await reportMissingRoles(set, employer, req.user);
     await logQuestion(req.user, 'QUESTION_CREATE', req.assessment, req, { shared: true });
     res.sendStatus(201);
 });
@@ -124,7 +186,7 @@ router.patch('/:id/items/:item', async (req, res) => {
     const { item, user } = req;
     if (!staff(user) && !item.author.equals(user._id)) return res.sendStatus(403);
     const value = contribution(req.body.body, item.author);
-    if (!value) return bad(res, 'Enter the question.');
+    if (!value) return bad(res, 'Describe the experience.');
     const result = await Question.updateOne({
         _id: req.params.id,
         'assessment.items': { $elemMatch: { _id: item._id, author: item.author } },
@@ -132,17 +194,16 @@ router.patch('/:id/items/:item', async (req, res) => {
     }, { $set: { 'assessment.items.$[edit].body': value.body, 'assessment.items.$[edit].digest': value.digest,
         ...(req.assessment.assessment.items[0]._id.equals(item._id) && { previewText: previewText(value.body) }) } },
     { arrayFilters: [{ 'edit._id': item._id }] });
-    if (!result.matchedCount) return res.status(409).json({ message: 'Duplicate question or ownership changed. Refresh and retry.' });
+    if (!result.matchedCount) return res.status(409).json({ message: 'Duplicate experience or ownership changed. Refresh and retry.' });
     res.sendStatus(204);
 });
 
 router.put('/:id/items/:item/transfer', admin, async (req, res) => {
-    const identifier = String(req.body.identifier || '').trim();
-    if (!identifier) return bad(res, 'Enter an enrollment number or email.');
-    const target = await User.findOne({ $or: [{ enrollmentNumber: identifier }, { email: identifier.toLowerCase() }] });
+    if (!isObjectIdOrHexString(req.body.userId)) return bad(res, 'Select an existing student.');
+    const target = await User.findById(req.body.userId);
     if (!target) return bad(res, 'Student not found.');
     const { item, user } = req;
-    if (item.author.equals(target._id)) return bad(res, 'This student already owns the question.');
+    if (item.author.equals(target._id)) return bad(res, 'This student already owns this experience.');
     const result = await Question.updateOne({
         _id: req.params.id, 'assessment.items': { $elemMatch: { _id: item._id, author: item.author } },
     }, {
@@ -174,7 +235,7 @@ router.patch('/:id/solutions/:solution', async (req, res) => {
 
 router.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error.code === 11000) return res.status(409).json({ message: 'That set name or contribution already exists. Check the current OA.' });
+    if (error.code === 11000) return res.status(409).json({ message: 'That contribution already exists. Check the current OA.' });
     console.error('Assessment request failed:', error.name);
     res.status(500).json({ message: 'Unable to save or load this assessment. Please try again.' });
 });

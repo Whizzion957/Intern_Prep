@@ -39,7 +39,7 @@ const getQuestions = async (req, res) => {
 
         // Filter by type
         if (type) {
-            // A shared set appears once in OA results. Its linked interviews remain personal posts.
+            // A shared OA appears once in OA results. Its linked interviews remain personal posts.
             query.$or = [
                 { type, placement: { $exists: false } },
                 { 'placement.rounds': { $elemMatch: { type, assessmentId: { $exists: false } } } },
@@ -85,7 +85,7 @@ const getQuestions = async (req, res) => {
             query.$and = [{ $or: [
                 { company: { $in: matchingCompanies } },
                 { submittedBy: { $in: [...matchingAuthors, ...matchingEnrollments] } },
-                { question: regex }, { suggestions: regex }, { 'assessment.label': regex },
+                { question: regex }, { suggestions: regex },
                 { 'assessment.items.body': regex }, { 'placement.rounds.question': regex },
                 { 'placement.rounds.stage': regex }, { 'placement.roles.name': regex },
             ] }];
@@ -267,7 +267,7 @@ const updateQuestion = async (req, res) => {
             return res.status(404).json({ message: 'Question not found' });
         }
 
-        if (question.assessment) return res.status(409).json({ message: 'Manage individual questions on the shared OA page.' });
+        if (question.assessment) return res.status(409).json({ message: 'Manage individual experiences on the shared OA page.' });
 
         // Check ownership: only owner or admin can edit
         const isOwner = question.submittedBy && question.submittedBy.toString() === req.user._id.toString();
@@ -350,7 +350,7 @@ const deleteQuestion = async (req, res) => {
             return res.status(404).json({ message: 'Question not found' });
         }
 
-        if (question.assessment) return res.status(409).json({ message: 'Manage individual questions on the shared OA page.' });
+        if (question.assessment) return res.status(409).json({ message: 'Manage individual experiences on the shared OA page.' });
 
         // Check ownership: only owner or admin can delete
         const isOwner = question.submittedBy && question.submittedBy.toString() === req.user._id.toString();
@@ -469,7 +469,7 @@ const transferOwnership = async (req, res) => {
             return res.status(404).json({ message: 'Question not found' });
         }
 
-        if (question.assessment) return res.status(409).json({ message: 'Transfer individual questions on the shared OA page.' });
+        if (question.assessment) return res.status(409).json({ message: 'Transfer individual experiences on the shared OA page.' });
 
         // Find new owner by enrollment number or email (Google users have no enrollment number)
         const identifier = String(newOwnerEnrollment).trim();

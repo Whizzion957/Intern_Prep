@@ -39,7 +39,7 @@ async function validateLinks(fields, company, previous) {
     }).select('assessment.label').lean();
     if (sets.length !== ids.length) return 'Choose an OA from this company and season.';
     for (const round of links) {
-        round.stage = sets.find(set => String(set._id) === round.assessmentId).assessment.label;
+        round.stage = 'Shared OA';
     }
 }
 
@@ -53,9 +53,9 @@ function ownedFilter(userId) {
 function ownedSubmissions(questions, userId) {
     return questions.flatMap(question => {
         if (!question.assessment) return [question];
-        return question.assessment.items.flatMap((item, index) => String(item.author) === String(userId)
+        return question.assessment.items.flatMap(item => String(item.author) === String(userId)
             ? [{ ...question, question: item.body, itemId: item._id,
-                assessment: { label: question.assessment.label + ' · Q' + (index + 1) }, createdAt: item.createdAt }]
+                assessment: { label: 'Shared OA' }, createdAt: item.createdAt }]
             : []);
     }).sort((a, b) => b.createdAt - a.createdAt);
 }

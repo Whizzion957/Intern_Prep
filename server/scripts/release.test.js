@@ -120,22 +120,43 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     const key = String(company.placementRoles[0]._id);
     const roles = [{ key, name: 'Analyst' }];
     const set = await request('/assessments', 201, token, {
-        company: company.id, season: 2026, roles, label: 'Set A', body: '<p>First problem</p>',
+        company: company.id, season: 2026, roles, body: '<p>First problem</p>',
     });
+    const duplicate = await request('/assessments', 409, other.token, {
+        company: company.id, season: 2026, roles, label: 'B', body: 'Another OA',
+    });
+    assert.equal(duplicate.assessmentId, set._id);
     const path = '/assessments/' + set._id;
     await request('/questions/' + set._id + '/visit', 200, token, {});
     assert.deepEqual(await request('/questions/user/visited', 200, token), [set._id]);
     assert.deepEqual(await request('/questions/user/visited', 200, other.token), []);
-    const add = () => request(path + '/items', null, other.token, { body: 'Second problem' });
+    // Legacy OAs kept all metadata on the first round and used a set name.
+    await mongoose.connection.db.collection('questions').updateOne({ _id: new mongoose.Types.ObjectId(set._id) }, {
+        $set: { 'assessment.label': 'A', 'assessment.duration': 100, 'placement.rounds.0.stage': 'A',
+            'placement.rounds.0.month': 11, 'placement.rounds.0.year': 2026 },
+        $unset: { 'assessment.items.0.roleKeys': 1 },
+    });
+    const add = () => request(path + '/items', null, other.token, { body: 'Second problem',
+        roles: [{ key: 'custom:dev', name: 'Developer' }], month: 11, year: 2026, duration: 95 });
     assert.deepEqual((await Promise.all([add(), add()])).sort(), [201, 409]);
     await request(path + '/participation', 204, other.token, { results: [] }, 'PUT');
     const details = await request(path, 200, token);
     assert.equal(details.assessment.items[1].author._id, other.user._id);
+    assert.equal(details.participants.length, 2);
+    assert.equal(details.placement.roles.length, 2);
+    assert.equal(details.assessment.items[1].duration, 95);
+    assert.equal(details.assessment.items[0].duration, 100);
+    assert.equal(details.assessment.items[0].month, 11);
+    assert.deepEqual(details.assessment.items[0].roleKeys, [key]);
+    await request('/assessments/recipients?search=Student', 403, token);
     const item = path + '/items/' + details.assessment.items[1]._id;
     await request(item + '/solutions', 201, token, { body: 'Example solution' });
-    await request(item + '/transfer', 403, token, { identifier: email }, 'PUT');
+    await request(item + '/transfer', 403, token, { userId: user._id }, 'PUT');
     await User.updateOne({ _id: user._id }, { role: 'admin' });
-    await request(item + '/transfer', 204, token, { identifier: email }, 'PUT');
+    const recipients = await request('/assessments/recipients?search=student%40', 200, token);
+    assert.equal(recipients[0]._id, user._id);
+    assert.equal(recipients[0].email, undefined);
+    await request(item + '/transfer', 204, token, { userId: user._id }, 'PUT');
     await request('/questions', 201, token, { company: company.id, track: 'placement',
         placement: { season: 2026, roles, rounds: [
             { stage: 'OA', type: 'oa', roleKeys: [key], assessmentId: set._id },
@@ -157,6 +178,11 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.equal((await list('search=Student&limit=1')).pagination.total, 2);
     assert.equal((await list('search=23000001&limit=1&page=2')).questions.length, 1);
     assert.equal((await list('role=Analyst&type=interview')).pagination.total, 1);
+    assert.equal((await list('role=Developer&type=oa')).pagination.total, 1);
+    const transferred = await request(path, 200, token);
+    assert.equal(transferred.participants.length, 2);
+    assert.equal(transferred.participants.filter(p => p.contributor).length, 1);
+    assert.equal(transferred.solutions[0].item, details.assessment.items[1]._id);
     assert.equal((await list('role=Analyst&type=oa')).pagination.total, 1);
     assert.equal((await list('search=no-match')).pagination.total, 0);
     const questions = mongoose.connection.db.collection('questions');
@@ -192,7 +218,7 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.equal(backup.stats.questions, 2);
     assert.equal(backup.stats.assessmentparticipations, 1);
     assert.equal(backup.stats.assessmentsolutions, 1);
-    assert.equal(backup.stats.reports, 1);
+    assert.equal(backup.stats.reports, 2);
     assert.equal(backup.stats.resources, 18);
     assert.deepEqual((await restoreBackup(archive, target, backup.id)).restored, backup.stats);
     await assert.rejects(restoreBackup(archive, target, backup.id), /fresh database/);

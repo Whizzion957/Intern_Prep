@@ -86,7 +86,7 @@ export default function PlacementExperience({ existing, student, onPosted, activ
     const [selection, setSelection] = useState(original?.roles || null);
     const [custom, setCustom] = useState('');
     const [rounds, setRounds] = useState(() => original
-        ? original.rounds.map((round, id) => ({ ...round, id, legacy: round.type === 'oa' && !round.assessmentId })) : [existing ? {
+        ? original.rounds.map((round, id) => ({ ...round, id, stage: round.assessmentId ? 'Shared OA' : round.stage, legacy: round.type === 'oa' && !round.assessmentId })) : [existing ? {
             ...makeRound(0), question: existing.question, type: existing.type, month: existing.month, year: existing.year,
             stage: existing.type === 'oa' ? 'Online Assessment' : existing.otherType || 'Interview',
         } : makeRound(0)]);

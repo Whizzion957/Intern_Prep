@@ -72,7 +72,7 @@ test('creating a shared set validates roles and assigns the signed-in author', a
     assert.equal((await send('/assessments', 'POST', { ...data, userId: users.author })).status, 403);
     assert.equal((await send('/assessments', 'POST', { ...data, season: 2025 })).status, 400);
     assert.equal((await send('/assessments', 'POST', data)).status, 201);
-    assert.equal(inserted.assessment.slug, 'set b');
+    assert.equal(inserted.assessment.label, 'Shared OA');
     assert.ok(inserted.assessment.items[0].author.equals(users.student));
     assert.equal(inserted.placement.rounds[0].question, undefined);
 });
@@ -123,7 +123,7 @@ test('solutions keep their author and transfers affect only the specified questi
         solution = doc;
         return { insertedId: doc._id };
     });
-    t.mock.method(User, 'findOne', async () => ({ _id: users.student }));
+    t.mock.method(User, 'findById', async () => ({ _id: users.student }));
     t.mock.method(Question.collection, 'updateOne', async (_, update) => {
         transfer = update;
         return { matchedCount: 1 };
@@ -131,8 +131,8 @@ test('solutions keep their author and transfers affect only the specified questi
     assert.equal((await send(target + '/solutions', 'POST', { body: 'Try DP', author: users.author })).status, 201);
     assert.ok(solution.author.equals(users.student));
     assert.ok(solution.item.equals(item._id));
-    assert.equal((await send(target + '/transfer', 'PUT', { identifier: 'student' })).status, 403);
-    assert.equal((await send(target + '/transfer', 'PUT', { identifier: 'student' }, 'admin')).status, 204);
+    assert.equal((await send(target + '/transfer', 'PUT', { userId: users.student })).status, 403);
+    assert.equal((await send(target + '/transfer', 'PUT', { userId: users.student }, 'admin')).status, 204);
     assert.ok(transfer.$set['assessment.items.$.author'].equals(users.student));
     assert.ok(transfer.$push.ownershipHistory.itemId.equals(item._id));
 });
@@ -153,7 +153,7 @@ test('links preserve the source, reject a different season and require a persona
         filter['placement.season'] === 2026 && filter.company === company._id ? [set] : [] }) }));
     assert.equal(await validateLinks(fields, company), undefined);
     assert.equal(fields.placement.rounds[0].question, undefined);
-    assert.equal(fields.placement.rounds[0].stage, 'Set A');
+    assert.equal(fields.placement.rounds[0].stage, 'Shared OA');
     assert.ok(await validateLinks(fields, { _id: id() }));
     fields.placement.season = 2025;
     assert.ok(await validateLinks(fields, company));

@@ -55,7 +55,7 @@ const QuestionCard = ({ question, onDelete, showActions = true, isVisited = fals
             </div>
             <div className="question-badges">
                 {isTrack(question.track) && <span className="badge badge-info">{TRACKS[question.track].label}</span>}
-                {question.assessment ? <span className="badge badge-primary oa-badge">Shared OA · {question.assessment.label}</span>
+                {question.assessment ? <span className="badge badge-primary oa-badge">Shared OA</span>
                     : placement ? <span className="badge badge-primary">{roundSummary(placement.rounds)}</span>
                     : getTypeBadge(question.type, question.otherType)}
             </div>
@@ -70,7 +70,7 @@ const QuestionCard = ({ question, onDelete, showActions = true, isVisited = fals
                     <span className="meta-text">
                         Added {new Date(question.createdAt).toLocaleDateString()}
                     </span>
-                    {question.assessment && question.itemCount > 0 && <span>{question.itemCount} {question.itemCount === 1 ? 'question' : 'questions'}</span>}
+                    {question.assessment && question.itemCount > 0 && <span>{question.itemCount} {question.itemCount === 1 ? 'experience' : 'experiences'}</span>}
                     {!question.assessment && question.owner?.fullName && (
                         <span className="question-card-owner">
                             by {question.owner.fullName}

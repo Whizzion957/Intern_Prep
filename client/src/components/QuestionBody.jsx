@@ -50,7 +50,7 @@ export default function QuestionBody({ question }) {
                             )}
                         </h1>
                         <div className="question-detail-meta">
-                            {placement ? <span className="badge badge-primary">{roundSummary(placement.rounds)}</span>
+                            {placement ? <span className="badge badge-primary">{question.assessment ? 'Shared OA' : roundSummary(placement.rounds)}</span>
                                 : getTypeBadge(question.type, question.otherType)}{' '}
                             {isTrack(question.track) && <span className="badge badge-info">{TRACKS[question.track].label}</span>}{' '}
                             <span className="question-detail-date">
@@ -65,7 +65,7 @@ export default function QuestionBody({ question }) {
                 <div className="experience-role-list">{roleNames(placement.roles)}</div>
                 {placement.rounds.map((round, index) => (
                     <section className="question-content experience-section" key={index}>
-                        <h2>Round {index + 1} · {round.stage}</h2>
+                        <h2>Round {index + 1} · {round.assessmentId ? 'Shared OA' : round.stage}</h2>
                         <p>{roundRoles(placement, round)}{round.year && ' · ' + monthNames[round.month - 1] + ' ' + round.year}</p>
                         {round.assessmentId ? <LinkedOA id={round.assessmentId} />
                             : <QuestionText className="question-text" html={round.question} />}

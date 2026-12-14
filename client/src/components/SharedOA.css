@@ -11,7 +11,7 @@
     padding: clamp(.85rem, 3vw, 1.6rem);
     color: var(--text-primary);
 }
-.shared-oa header p, .oa-picker small, .oa-author, .oa-option > button span {
+.shared-oa header p, .oa-picker small, .oa-author {
     font-size: .87rem;
     color: var(--text-secondary);
 }
@@ -26,7 +26,7 @@
 .oa-actions label { flex: 1 1 12rem; }
 .oa-actions .oa-editor { flex: 1 1 100%; }
 .oa-person { gap: .2rem; margin-top: .65rem; }
-.oa-participation, .oa-option, .oa-note {
+.oa-participation, .oa-note {
     border-radius: var(--radius-md);
     padding: .9rem;
     border: 1px solid var(--border);
@@ -36,22 +36,18 @@
 .oa-item { padding: 1rem 0; border-top: 1px solid var(--border); scroll-margin-top: 6rem; }
 .oa-item:target { border-color: var(--primary-light); }
 .oa-note { border-left: 3px solid var(--primary-light); }
-.oa-option { padding: 0; }
-.oa-option > button {
-    width: 100%;
-    display: grid;
-    gap: .3rem;
-    padding: 1rem;
-    background: transparent;
-    border: none;
-    color: var(--text-primary);
+.oa-item > .oa-author { align-items: baseline; }
+.oa-item > .oa-author strong { font-size: 1.05rem; }
+.oa-item > small { color: var(--text-secondary); }
+.oa-recipient {
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
     text-align: left;
-    font: inherit;
+    padding: .75rem;
     cursor: pointer;
-    overflow-wrap: anywhere;
 }
-.oa-option > button b { font-size: .85rem; color: var(--primary-light); }
-.oa-option .shared-oa { border-top: 1px solid var(--border); background: var(--surface); }
+.oa-recipient:hover, .oa-recipient:focus-visible { border-color: var(--primary-light); }
 .oa-picker > button, .oa-editor > button, .shared-oa > button { align-self: flex-start; }
 .shared-oa [role="alert"], .oa-picker [role="alert"] { color: var(--error); }
 .oa-editor { padding: .6rem 0; }
