@@ -5,6 +5,7 @@
 !.env.example
 .vercel/
 node_modules/
+/mongo-mem-*/
 
 .vercel
 .env*.local

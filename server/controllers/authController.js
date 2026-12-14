@@ -26,13 +26,18 @@ async function findOrCreateGoogleUser(payload, parsed) {
         (user && PLACEHOLDER_EMAIL.test(user.email) && !user.enrollmentSource)) {
         return { conflict: true };
     }
-    if (!user && googleName.enrollmentNumber && await User.exists({
-        enrollmentNumber: googleName.enrollmentNumber, email: PLACEHOLDER_EMAIL,
-    })) {
-        // Avoid creating a second account for students whose contributions were seeded.
-        return { conflict: true };
+    const enrollment = {};
+    if (!user?.enrollmentNumber && googleName.enrollmentNumber) {
+        const owner = await User.findOne({ enrollmentNumber: googleName.enrollmentNumber }).select('email');
+        // Keep seeded accounts separate until an admin links the institutional email.
+        if (!user && owner && PLACEHOLDER_EMAIL.test(owner.email)) return { conflict: true };
+        if (!owner) {
+            enrollment.enrollmentNumber = googleName.enrollmentNumber;
+            enrollment.enrollmentSource = 'google';
+        }
     }
-    const enrollmentNumber = user?.enrollmentSource ? user.enrollmentNumber : undefined;
+    // Apply the same batch rule on first login and on subsequent requests.
+    const enrollmentNumber = enrollment.enrollmentNumber ?? (user?.enrollmentSource ? user.enrollmentNumber : undefined);
     const access = await checkAccess({ email: parsed.email, enrollmentNumber }, user?.role);
     if (!access.allowed) return { access };
 
@@ -40,6 +45,11 @@ async function findOrCreateGoogleUser(payload, parsed) {
     if (user) {
         // A concurrent first login must not overwrite an existing provider binding.
         if (!user.googleSubject) user.$where = { googleSubject: null, email: parsed.email };
+        if (enrollment.enrollmentNumber) {
+            // Retry if an admin filled the number during sign-in.
+            user.$where = { ...user.$where, enrollmentNumber: { $in: [null, ''] } };
+            user.set(enrollment);
+        }
         user.googleSubject = payload.sub;
         user.displayPicture = payload.picture || user.displayPicture;
         user.googleName = payload.name || null;
@@ -49,6 +59,7 @@ async function findOrCreateGoogleUser(payload, parsed) {
         return { user };
     }
     return { user: await User.create({
+        ...enrollment,
         email: parsed.email, signupEmail: parsed.email, googleSubject: payload.sub,
         fullName: googleName.fullName || parsed.email, googleName: payload.name || null,
         displayPicture: payload.picture || null, department: parsed.department, branch,

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
+const { readdir, rm } = require('node:fs/promises');
 const { MongoMemoryServer } = require('mongodb-memory-server-core');
 const mongoose = require('mongoose');
 const { runBackup, restoreBackup, listBackups, COLLECTIONS_TO_BACKUP } = require('../services/backup');
@@ -21,12 +22,27 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     t.after(async () => {
         if (server) await new Promise(resolve => server.close(resolve));
         await mongoose.disconnect();
-        await mongo.stop();
+        const tempDir = mongo.instanceInfo?.tmpDir;
+        try {
+            await mongo.stop();
+        } catch (error) {
+            // Windows can retain the WiredTiger lock after mongod exits.
+            if (process.platform !== 'win32' || !tempDir || mongo.state !== 'stopped' ||
+                !['EPERM', 'ENOTEMPTY', 'EBUSY'].includes(error.code)) throw error;
+            try {
+                await rm(tempDir, { recursive: true, force: true, maxRetries: 2 });
+            } catch (retryError) {
+                const remaining = await readdir(tempDir);
+                if (remaining.length !== 1 || remaining[0] !== 'WiredTiger.lock' ||
+                    !['EPERM', 'ENOTEMPTY', 'EBUSY'].includes(retryError.code)) throw retryError;
+                t.diagnostic('Windows retained only the temporary WiredTiger.lock after MongoDB stopped.');
+            }
+        }
     });
     const source = mongo.getUri('sandbox');
     await mongoose.connect(source);
     const email = 'student@cs.iitr.ac.in';
-    const identity = { email, sub: 'student', hd: 'cs.iitr.ac.in', email_verified: true, name: 'Student 23999999' };
+    const identity = { email, sub: 'student', hd: 'cs.iitr.ac.in', email_verified: true, name: 'Student 23000001' };
     require('../services/googleAuth').verifyGoogleIdToken = async token => ({ ...identity, ...JSON.parse(token) });
     const axios = require('axios');
     let providerFailure;
@@ -77,7 +93,9 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     await login({ email_verified: false }, 403);
     const { user, token } = await login({});
     assert.equal(user.role, 'user');
-    assert.equal(user.enrollmentNumber, undefined);
+    assert.equal(user.enrollmentNumber, '23000001');
+    assert.equal(user.enrollmentSource, 'google');
+    assert.equal((await login({ name: 'Student 23999999' })).user.enrollmentNumber, '23000001');
     assert.equal(user.googleSubject, undefined);
     assert.equal((await login({})).user._id, user._id);
     await login({ sub: 'another' }, 409);
@@ -86,7 +104,19 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     const { invalidateAccessSettings } = require('../services/accessControl');
     await settings.updateOne({ key: 'global' }, { restrictYears: true, allowedYears: [2023] });
     invalidateAccessSettings();
+    await login({});
+    await request('/auth/me', 200, token);
+    const fresh = { email: 'fresh@cs.iitr.ac.in', sub: 'fresh' };
+    await login({ ...fresh, name: 'Fresh' }, 403);
+    await login({ ...fresh, name: 'Fresh 24000005' }, 403);
+    const allowed = await login({ ...fresh, name: 'Fresh 23000005' });
+    await request('/auth/me', 200, allowed.token);
+    await settings.updateOne({ key: 'global' }, { allowedYears: [2024] });
+    invalidateAccessSettings();
     await login({}, 403);
+    await request('/auth/me', 403, token);
+    await settings.updateOne({ key: 'global' }, { allowedYears: [2023] });
+    invalidateAccessSettings();
     for (const failure of ['invalid_client', 'exchange', 'timeout', 'profile']) {
         providerFailure = failure;
         const attempt = await fetch(url + '/auth/channeli/start?next=/internships', { redirect: 'manual' });
@@ -238,6 +268,15 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     await request('/admin/users/' + other.user._id + '/enrollment', 200, token,
         { enrollmentNumber: '23000004' }, 'PUT');
     assert.equal((await request('/admin/users', 200, token)).reviewCount, 0);
+    assert.equal((await login({ email: other.user.email, sub: 'other', name: 'Other 23000005' })).user.enrollmentNumber, '23000004');
+    const returning = { email: 'returning@cs.iitr.ac.in', sub: 'returning' };
+    const initialLogin = await login(returning);
+    assert.equal(initialLogin.user.enrollmentNumber, undefined);
+    const filled = await login({ ...returning, name: 'Returning 23999999' });
+    assert.equal(filled.user._id, initialLogin.user._id);
+    assert.equal(filled.user.enrollmentNumber, '23999999');
+    assert.equal(filled.user.enrollmentSource, 'google');
+    assert.equal(filled.user.role, 'user');
 
     const archive = mongo.getUri('archive');
     const target = mongo.getUri('restored');

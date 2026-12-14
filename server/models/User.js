@@ -2,8 +2,7 @@ const mongoose = require('mongoose');
 
 const userSchema = new mongoose.Schema(
     {
-        // Only set for users who joined via Channel-i (or were seeded);
-        // Google sign-in doesn't provide it. Unique index is defined below.
+        // Optional for profiles without a recognizable enrollment number.
         enrollmentNumber: {
             type: String,
         },
@@ -30,7 +29,7 @@ const userSchema = new mongoose.Schema(
         // Guards simultaneous signups without changing existing accounts that share an email.
         signupEmail: { type: String, select: false },
         googleSubject: { type: String, select: false },
-        enrollmentSource: { type: String, enum: ['channeli', 'admin'] },
+        enrollmentSource: { type: String, enum: ['channeli', 'admin', 'google'] },
         // Raw Google display name from the last login, e.g. "AADIT KUMAR SAHOO 23114001".
         // Kept so admins can spot users who changed their name (Admin Panel -> Manage Users).
         googleName: {
@@ -75,7 +74,8 @@ const superAdminEmails = (process.env.SUPER_ADMIN_EMAILS || '')
 
 userSchema.pre('save', function () {
     if (
-        (this.enrollmentSource && this.enrollmentNumber && this.enrollmentNumber === process.env.SUPER_ADMIN_ENROLLMENT) ||
+        (['admin', 'channeli'].includes(this.enrollmentSource) && this.enrollmentNumber &&
+            this.enrollmentNumber === process.env.SUPER_ADMIN_ENROLLMENT) ||
         superAdminEmails.includes(this.email)
     ) {
         this.role = 'superadmin';
