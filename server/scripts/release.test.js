@@ -139,6 +139,17 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
 
     await mongoose.connection.db.collection('resources').insertMany(
         Array.from({ length: 18 }, () => ({ data: 'x'.repeat(1024 * 1024) })));
+    // A stored enrollment is sufficient for the review list, even on legacy accounts.
+    await User.updateOne({ _id: user._id }, { role: 'superadmin' });
+    await User.create({ email: 'legacy@cs.iitr.ac.in', fullName: 'Legacy', branch: 'CS',
+        enrollmentNumber: '23000002', googleName: 'Legacy 23000003' });
+    const missing = await request('/admin/users?needsReview=true', 200, token);
+    assert.equal(missing.reviewCount, 1);
+    assert.deepEqual(missing.users.map(u => u._id), [other.user._id]);
+    await request('/admin/users/' + other.user._id + '/enrollment', 200, token,
+        { enrollmentNumber: '23000004' }, 'PUT');
+    assert.equal((await request('/admin/users', 200, token)).reviewCount, 0);
+
     const archive = mongo.getUri('archive');
     const target = mongo.getUri('restored');
     const backup = await runBackup(source, archive, 'release');

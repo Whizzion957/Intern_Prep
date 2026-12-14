@@ -30,7 +30,7 @@ const BetaRestricted = () => {
                 ) : reason === 'year' && !year ? (
                     <>
                         <h1>Verify your joining year</h1>
-                        <p className="beta-message">Sign in with Channel-i using the IITR VPN or ask an admin to verify your enrollment number.</p>
+                        <p className="beta-message">Ask an admin to check your enrollment number and batch access.</p>
                     </>
                 ) : reason === 'year' ? (
                     <>
@@ -54,8 +54,7 @@ const BetaRestricted = () => {
                             <strong>cp.iitr</strong> is available to IIT Roorkee students.
                         </p>
                         <p className="beta-details">
-                            Sign in with your IIT Roorkee Google account (e.g. name@cs.iitr.ac.in)
-                            or your student Channel-i account.
+                            Sign in with your IIT Roorkee Google account (e.g. name@cs.iitr.ac.in).
                         </p>
                     </>
                 ) : reason === 'blocked' ? (

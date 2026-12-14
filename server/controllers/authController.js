@@ -84,7 +84,7 @@ const googleLogin = async (req, res) => {
 
         const { user, access, conflict } = await withUserWriteRetry(() => findOrCreateGoogleUser(payload, parsed));
         if (conflict) {
-            return res.status(409).json({ message: 'Sign in with Channel-i to verify your enrollment, or contact an admin for help linking your account.' });
+            return res.status(409).json({ message: 'Contact an admin for help linking your account.' });
         }
         if (access) {
             await logAuth({ fullName: payload.name || parsed.email }, 'LOGIN', req, false);

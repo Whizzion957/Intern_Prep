@@ -10,26 +10,6 @@ import { adminAPI } from '../services/api';
 import { getRememberedTrack, getTrack, TRACKS } from '../utils/tracks';
 import './AdminPanel.css';
 
-// IITR Google names end with the enrollment number: "AADIT KUMAR SAHOO 23114001"
-const enrollmentInName = (googleName) => {
-    const match = /^(?:.*\S)\s+(\d{6,10})$/.exec(String(googleName || '').trim());
-    return match ? match[1] : null;
-};
-
-// Users worth an admin's attention: no enrollment number, or a Google name that
-// disagrees with the stored one (someone may have edited their Google name).
-const reviewNote = (user) => {
-    const fromName = enrollmentInName(user.googleName);
-    if (!user.enrollmentNumber) {
-        return fromName ? `No enrollment number; Google name says ${fromName}` : 'No enrollment number';
-    }
-    if (!user.enrollmentSource) return 'Verify enrollment against institute records';
-    if (fromName && fromName !== user.enrollmentNumber) {
-        return `Google name says ${fromName}`;
-    }
-    return null;
-};
-
 const USERS_PER_PAGE = 25;
 
 const AdminPanel = () => {
@@ -142,7 +122,14 @@ const AdminPanel = () => {
         setSavingEnrollment(true);
         try {
             const { data } = await adminAPI.updateUserEnrollment(userId, enrollmentDraft.trim());
-            setUsers(users.map((u) => (u._id === userId ? { ...u, enrollmentNumber: data.enrollmentNumber, enrollmentSource: data.enrollmentSource } : u)));
+            if (reviewOnly) {
+                await loadUsers(1);
+            } else {
+                const previous = users.find(u => u._id === userId);
+                const change = Number(!data.enrollmentNumber?.trim()) - Number(!previous?.enrollmentNumber?.trim());
+                setReviewCount(count => count + change);
+                setUsers(current => current.map(u => u._id === userId ? { ...u, enrollmentNumber: data.enrollmentNumber } : u));
+            }
             setEditingUser(null);
         } catch (error) {
             alert(error.response?.data?.message || 'Failed to update enrollment number');
@@ -331,7 +318,7 @@ const AdminPanel = () => {
                             checked={reviewOnly}
                             onChange={(e) => setReviewOnly(e.target.checked)}
                         />
-                        <span>Needs review ({reviewCount})</span>
+                        <span>Missing enrollment ID ({reviewCount})</span>
                     </label>
 
                     <div className="users-table-wrapper">
@@ -396,9 +383,9 @@ const AdminPanel = () => {
                                                     >
                                                         Edit
                                                     </button>
-                                                    {reviewNote(u) && (
+                                                    {!u.enrollmentNumber?.trim() && (
                                                         <span className="enrollment-note" title={u.googleName || ''}>
-                                                            {reviewNote(u)}
+                                                            No enrollment number
                                                         </span>
                                                     )}
                                                 </div>

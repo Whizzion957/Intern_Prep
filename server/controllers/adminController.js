@@ -10,7 +10,6 @@ const {
     DEPARTMENTS,
     departmentName,
     joiningYear,
-    parseGoogleName,
     getAccessSettings,
     invalidateAccessSettings,
 } = require('../services/accessControl');
@@ -18,29 +17,13 @@ const {
 // @desc    Get all users
 // @route   GET /api/admin/users
 // @access  Private (Superadmin only)
-// Users an admin should check: no enrollment number, or a Google display name whose
-// trailing number disagrees with it (the user may have edited their Google name).
-const findUsersNeedingReview = async () => {
-    const users = await User.find({}, { enrollmentNumber: 1, enrollmentSource: 1, googleName: 1 }).lean();
-    return users
-        .filter((user) => {
-            const fromName = parseGoogleName(user.googleName).enrollmentNumber;
-            if (!user.enrollmentNumber || !user.enrollmentSource) return true;
-            return Boolean(fromName) && fromName !== user.enrollmentNumber;
-        })
-        .map((user) => user._id);
-};
+const missingEnrollment = { enrollmentNumber: { $in: [null, /^\s*$/] } };
 
 const getUsers = async (req, res) => {
     try {
         const { search, role, page = 1, limit = 20, needsReview } = req.query;
 
-        let query = {};
-
-        const reviewIds = await findUsersNeedingReview();
-        if (needsReview === 'true') {
-            query._id = { $in: reviewIds };
-        }
+        const query = needsReview === 'true' ? { ...missingEnrollment } : {};
 
         if (search) {
             query.$or = [
@@ -55,7 +38,10 @@ const getUsers = async (req, res) => {
             query.role = role;
         }
 
-        const total = await User.countDocuments(query);
+        const [total, reviewCount] = await Promise.all([
+            User.countDocuments(query),
+            User.countDocuments(missingEnrollment),
+        ]);
         const users = await User.find(query)
             .select('-__v')
             .sort({ createdAt: -1 })
@@ -64,7 +50,7 @@ const getUsers = async (req, res) => {
 
         res.json({
             users,
-            reviewCount: reviewIds.length,
+            reviewCount,
             pagination: {
                 page: parseInt(page),
                 limit: parseInt(limit),
