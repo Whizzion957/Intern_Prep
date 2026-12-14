@@ -27,7 +27,7 @@ A student-led platform for IIT Roorkee internship and placement preparation. Stu
 
 ### Prerequisites
 
-- Node.js 20.19+ (20.x) or 22.12+
+- Node.js 22.12+ (22.x)
 - MongoDB (local or Atlas)
 - Google OAuth client ID (see [Google Sign-In setup](#google-sign-in-setup))
 - Cloudinary account
@@ -61,9 +61,7 @@ MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/Intern-App
 JWT_SECRET=your-super-secret-jwt-key
 JWT_EXPIRES_IN=7d
 GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-CLOUDINARY_CLOUD_NAME=your-cloud-name
-CLOUDINARY_API_KEY=your-api-key
-CLOUDINARY_API_SECRET=your-api-secret
+IMGBB_API_KEY=your-imgbb-key
 CLIENT_URL=http://localhost:5173
 SUPER_ADMIN_EMAILS=name_x@cs.iitr.ac.in
 ```
@@ -166,18 +164,14 @@ Sign-in matches the existing account using the institute email and Channel-i enr
 
 ## Deployment
 
-### Vercel (Frontend)
-1. Connect your repository to Vercel
-2. Set build command: `npm run build`
-3. Set output directory: `dist`
-4. Add environment variable: `VITE_API_URL`
+Use the repository root for Vercel. The root vercel.json routes the frontend and API on the same origin.
 
-### Backend (Render/Railway)
-1. Connect your repository
-2. Set root directory: `server`
-3. Set build command: `npm install`
-4. Set start command: `npm start`
-5. Add all environment variables
+1. Install with npm ci in client and server on Node 22. Run npm test in both directories, then npm run lint and npm run build in client.
+2. Run npm run test:release in server. It downloads MongoDB on first use, runs against temporary databases and simulates the identity providers.
+3. Supply the production variables from both .env.example files in the deployment environment. Run npm run check:production in server with those variables exported. It checks the supplied environment only. Use /api for VITE_API_URL.
+4. Verify Google and Channel-i on a staging deployment with registered redirect URLs. Check Redis connectivity, an image upload, student submissions and admin access. Review existing privileged accounts. Google sign-in binds a verified institutional email to the Google subject. Joining-year restrictions require enrollment verified through Channel-i or a superadmin. Legacy users may need to sign in through Channel-i.
+5. Pause writes, run npm run backup:release in server with the intended database settings and check the counts before promotion. Keep the previous deployment available for rollback. Follow the [backup guide](docs/BACKUP_SETUP.md).
+6. Verify /api/health and both login methods after deployment. Check the first scheduled backups in the superadmin backup list.
 
 ## License
 

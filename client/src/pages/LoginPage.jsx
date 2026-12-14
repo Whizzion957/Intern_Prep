@@ -11,7 +11,14 @@ const CHANNELI_ERRORS = {
     expired: 'This Channel-i sign-in attempt expired. Start again below.',
     cancelled: 'Channel-i sign-in was cancelled. You can try again below.',
     conflict: 'Your Channel-i details match conflicting accounts. Contact the site admins so they can help you keep your submissions.',
-    failed: 'Channel-i sign-in failed. Check your IITR VPN connection, then try again or continue with Google.',
+    timeout: 'Channel-i took too long to respond. Start a new sign-in or continue with Google.',
+    configuration: 'Channel-i rejected the app credentials. Please notify an admin and use Google for now.',
+    exchange: 'The server could not complete authorization with Channel-i. Try signing in again or use Google.',
+    profile: 'The server could not retrieve your Channel-i profile. Try again or use Google.',
+    account: 'We could not save your account details. Please contact an admin.',
+    state: 'We could not retrieve your sign-in request. Please start again.',
+    session: 'We could not start your session. Please contact an admin.',
+    failed: 'Channel-i sign-in failed. Try again or continue with Google.',
 };
 
 const LoginPage = () => {

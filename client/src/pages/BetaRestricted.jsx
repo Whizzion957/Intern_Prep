@@ -27,6 +27,11 @@ const BetaRestricted = () => {
                             <span>We're expanding to more departments soon.</span>
                         </div>
                     </>
+                ) : reason === 'year' && !year ? (
+                    <>
+                        <h1>Verify your joining year</h1>
+                        <p className="beta-message">Sign in with Channel-i using the IITR VPN or ask an admin to verify your enrollment number.</p>
+                    </>
                 ) : reason === 'year' ? (
                     <>
                         <h1>Launching Soon!</h1>

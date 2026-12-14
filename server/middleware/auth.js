@@ -47,7 +47,7 @@ const protect = async (req, res, next) => {
         next();
     } catch (error) {
         if (error instanceof jwt.JsonWebTokenError) clearCookie();
-        console.error('Auth error:', error);
+        else console.error('Auth error:', error.name);
         return res.status(401).json({ message: 'Not authorized, token failed' });
     }
 };

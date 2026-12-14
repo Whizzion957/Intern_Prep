@@ -1,5 +1,9 @@
 {
     "version": 2,
+    "crons": [
+        { "path": "/api/backup/daily", "schedule": "0 2 * * *" },
+        { "path": "/api/backup/monthly", "schedule": "0 3 1 * *" }
+    ],
     "builds": [
         {
             "src": "client/package.json",

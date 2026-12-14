@@ -107,6 +107,7 @@ const channeliCallback = async (req, res) => {
     }
 
     res.clearCookie(STATE_COOKIE, stateCookieOptions());
+    let stage = 'state';
     try {
         const pending = await OAuthState.findOneAndDelete({ _id: digest(state), expiresAt: { $gt: new Date() } });
         if (!pending) return redirectToLogin(res, 'expired');
@@ -116,13 +117,14 @@ const channeliCallback = async (req, res) => {
         const config = channeli.getConfig();
         if (!config) return redirectToLogin(res, 'unavailable', returnTo);
 
-        const profile = await channeli.fetchProfile(config, code);
+        const profile = await channeli.fetchProfile(config, code, step => { stage = step; });
         const parsed = parseIitrEmail(profile.email);
         if (!parsed || !/^\d{6,10}$/.test(profile.enrollmentNumber)) {
             await logAuth(null, 'LOGIN', req, false);
             return redirectAccessDenied(res, { reason: 'not_iitr' });
         }
 
+        stage = 'account';
         const result = await withUserWriteRetry(() => findOrCreateChanneliUser(profile, parsed));
         if (result.conflict || result.access) {
             await logAuth({ fullName: profile.fullName || parsed.email }, 'LOGIN', req, false);
@@ -130,6 +132,7 @@ const channeliCallback = async (req, res) => {
             return redirectAccessDenied(res, result.access);
         }
 
+        stage = 'session';
         const token = generateToken(result.user._id);
         await logAuth(result.user, 'LOGIN', req);
         res.cookie('token', token, {
@@ -138,8 +141,19 @@ const channeliCallback = async (req, res) => {
         });
         return res.redirect(new URL(returnTo, frontendOrigin()).href);
     } catch (error) {
-        console.error('Channel-i sign-in failed:', error.response?.status || error.code || error.name);
-        return redirectToLogin(res, 'failed', returnTo);
+        // Never log Axios config, response bodies, authorization codes or user details.
+        const reason = error.response?.data?.error;
+        const known = ['invalid_client', 'invalid_grant', 'invalid_request', 'invalid_scope', 'unauthorized_client'];
+        console.error('Channel-i sign-in failed:', {
+            stage, status: error.response?.status, code: error.code || error.name,
+            reason: known.includes(reason) ? reason : undefined,
+        });
+        if (stage === 'exchange' || stage === 'profile') {
+            if (['ETIMEDOUT', 'ECONNABORTED'].includes(error.code)) return redirectToLogin(res, 'timeout', returnTo);
+            if (reason === 'invalid_grant') return redirectToLogin(res, 'expired', returnTo);
+            if (reason === 'invalid_client') return redirectToLogin(res, 'configuration', returnTo);
+        }
+        return redirectToLogin(res, stage, returnTo);
     }
 };
 

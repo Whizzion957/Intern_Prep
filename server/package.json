@@ -11,6 +11,7 @@
     "dev": "nodemon index.js",
     "seed": "node utils/seedCompanies.js",
     "seed-users": "node utils/seedUsers.js",
+    "check:production": "node scripts/checkProduction.js",
     "backup:release": "node scripts/releaseBackup.js",
     "test:release": "node --test scripts/release.test.js",
     "test": "node --test controllers/*.test.js services/*.test.js routes/*.test.js"

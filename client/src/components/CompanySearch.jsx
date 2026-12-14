@@ -62,6 +62,7 @@ const CompanySearch = ({ value, onChange, onCreateNew }) => {
     const handleCreateNew = async () => {
         if (!search.trim()) return;
 
+        if (newLogo?.size > 4 * 1024 * 1024) return alert("Choose a logo up to 4 MB.");
         setCreating(true);
         try {
             const formData = new FormData();
@@ -85,6 +86,7 @@ const CompanySearch = ({ value, onChange, onCreateNew }) => {
 
     const handleUploadLogoForExisting = async (file) => {
         if (!value || !file) return;
+        if (file.size > 4 * 1024 * 1024) return alert("Choose a logo up to 4 MB.");
 
         setUploadingLogo(true);
         try {

@@ -50,21 +50,27 @@ function normalizeProfile(profile) {
     };
 }
 
-async function fetchProfile(config, code) {
+async function fetchProfile(config, code, onStage = () => {}) {
+    onStage('exchange');
     const { data: token } = await axios.post(`${CHANNELI_ORIGIN}/open_auth/token/`, new URLSearchParams({
         client_id: config.clientId,
         client_secret: config.clientSecret,
         grant_type: 'authorization_code',
         redirect_uri: config.redirectUri,
         code,
-    }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 5000 });
+    }), { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 12000, maxRedirects: 0 });
 
-    if (typeof token?.access_token !== 'string' || !token.access_token) throw new Error('Missing Channel-i token');
+    if (typeof token?.access_token !== 'string' || !token.access_token) {
+        throw new Error('Missing Channel-i token');
+    }
 
+    onStage('profile');
     const { data } = await axios.get(`${CHANNELI_ORIGIN}/open_auth/get_user_data/`, {
         headers: { Authorization: `Bearer ${token.access_token}` },
-        timeout: 5000,
+        timeout: 12000,
+        maxRedirects: 0,
     });
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid Channel-i profile');
     return normalizeProfile(data);
 }
 

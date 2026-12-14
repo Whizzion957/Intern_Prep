@@ -28,7 +28,23 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     const email = 'student@cs.iitr.ac.in';
     const identity = { email, sub: 'student', hd: 'cs.iitr.ac.in', email_verified: true, name: 'Student 23999999' };
     require('../services/googleAuth').verifyGoogleIdToken = async token => ({ ...identity, ...JSON.parse(token) });
-    require('../services/channeliAuth').fetchProfile = async () => ({ email, fullName: 'Student', enrollmentNumber: '23000001' });
+    const axios = require('axios');
+    let providerFailure;
+    t.mock.method(axios, 'post', async (endpoint, params) => {
+        assert.equal(endpoint, 'https://channeli.in/open_auth/token/');
+        assert.equal(params.get('redirect_uri'), process.env.CHANNELI_REDIRECT_URI);
+        if (providerFailure === 'invalid_client') throw { response: { status: 401, data: { error: providerFailure } } };
+        if (providerFailure === 'timeout') throw { code: 'ECONNABORTED' };
+        if (providerFailure === 'exchange') return { data: {} };
+        return { data: { access_token: 'fixture' } };
+    });
+    t.mock.method(axios, 'get', async (endpoint, options) => {
+        assert.equal(endpoint, 'https://channeli.in/open_auth/get_user_data/');
+        assert.equal(options.headers.Authorization, 'Bearer fixture');
+        if (providerFailure === 'profile') throw { response: { status: 503 } };
+        return { data: { contactInformation: { instituteWebmailAddress: email },
+            person: { fullName: 'Student' }, student: { enrolmentNumber: '23000001' } } };
+    });
     const app = require('../index');
     const { Company, UG_BRANCHES } = require('../models/Company');
     const User = require('../models/User');
@@ -50,6 +66,7 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     }
     const login = (fields, status = 200) => request('/auth/google', status, null, { credential: JSON.stringify(fields) });
     await request('/health', 200);
+    await request('/backup/monthly', 401, 'undefined');
     await request('/backup/daily', 401, 'undefined', {});
     await request('/questions', 413, null, { data: 'x'.repeat(4 * 1024 * 1024) });
     await login({ email_verified: false }, 403);
@@ -60,6 +77,23 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.equal((await login({})).user._id, user._id);
     await login({ sub: 'another' }, 409);
     await login({ email: 'someone@cs.iitr.ac.in' }, 409);
+    const settings = require('../models/AccessSettings');
+    const { invalidateAccessSettings } = require('../services/accessControl');
+    await settings.updateOne({ key: 'global' }, { restrictYears: true, allowedYears: [2023] });
+    invalidateAccessSettings();
+    await login({}, 403);
+    for (const failure of ['invalid_client', 'exchange', 'timeout', 'profile']) {
+        providerFailure = failure;
+        const attempt = await fetch(url + '/auth/channeli/start?next=/internships', { redirect: 'manual' });
+        const nonce = new URL(attempt.headers.get('location')).searchParams.get('state');
+        const redirect = await fetch(url + '/auth/callback?code=test&state=' + nonce, {
+            redirect: 'manual', headers: { cookie: attempt.headers.get('set-cookie').split(';')[0] },
+        });
+        const params = new URL(redirect.headers.get('location')).searchParams;
+        assert.equal(params.get('channeliError'), failure === 'invalid_client' ? 'configuration' : failure);
+        assert.equal(params.get('next'), '/internships');
+    }
+    providerFailure = undefined;
     const start = await fetch(url + '/auth/channeli/start?next=/companies', { redirect: 'manual' });
     const state = new URL(start.headers.get('location')).searchParams.get('state');
     const callback = () => fetch(url + '/auth/channeli/callback?code=test&state=' + state, {
@@ -70,6 +104,9 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.match(result.headers.get('set-cookie'), /token=/);
     assert.match((await callback()).headers.get('location'), /channeliError/);
     assert.equal((await request('/auth/me', 200, token)).enrollmentSource, 'channeli');
+    await login({});
+    await settings.updateOne({ key: 'global' }, { restrictYears: false });
+    invalidateAccessSettings();
     const other = await login({ email: 'other@cs.iitr.ac.in', sub: 'other', name: 'Other' });
     const company = await Company.create({
         name: 'Fixture', addedBy: user._id,
@@ -117,5 +154,8 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     for (const [name, total] of Object.entries(backup.stats)) {
         assert.equal(await restored.collection(name).countDocuments(), total);
     }
+    const scheduled = await runBackup(source, archive, 'daily');
+    assert.equal(scheduled.success, true);
+    assert.equal((await runBackup(source, archive, 'daily')).skipped, true);
     assert.equal((await restored.collection('users').findOne({ email })).googleSubject, 'student');
 });

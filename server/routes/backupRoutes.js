@@ -43,67 +43,26 @@ const verifyCronSecret = (req, res, next) => {
     });
 };
 
-/**
- * @route   POST /api/backup/daily
- * @desc    Run daily backup (called by Vercel Cron)
- * @access  Cron Secret or Superadmin
- */
-router.post('/daily', verifyCronSecret, async (req, res) => {
-    try {
-        if (!BACKUP_URI) {
-            return res.status(500).json({
-                error: 'Backup not configured',
-                message: 'BACKUP_MONGO_URI environment variable is not set'
-            });
+// Only manual POST requests may authenticate with a superadmin session.
+for (const type of ['daily', 'monthly']) {
+    async function execute(req, res) {
+        res.set('Cache-Control', 'no-store');
+        if (!SOURCE_URI || !BACKUP_URI) return res.status(503).json({ message: 'Backup not configured' });
+        try {
+            const result = await runBackup(SOURCE_URI, BACKUP_URI, type);
+            res.json({ success: true, message: result.skipped ? 'Backup already exists' : 'Backup completed', ...result });
+        } catch (error) {
+            console.error('Backup failed', type, error.name);
+            res.status(500).json({ message: 'Backup operation failed' });
         }
-
-        const result = await runBackup(SOURCE_URI, BACKUP_URI, 'daily');
-        res.json({
-            success: true,
-            message: result.skipped
-                ? `Daily backup for ${result.identifier} already exists`
-                : 'Daily backup completed',
-            ...result,
-        });
-    } catch (error) {
-        console.error('Daily backup error:', error.name);
-        res.status(500).json({
-            error: 'Backup failed',
-            message: 'Backup operation failed'
-        });
     }
-});
 
-/**
- * @route   POST /api/backup/monthly
- * @desc    Run monthly backup (called by Vercel Cron)
- * @access  Cron Secret or Superadmin
- */
-router.post('/monthly', verifyCronSecret, async (req, res) => {
-    try {
-        if (!BACKUP_URI) {
-            return res.status(500).json({
-                error: 'Backup not configured',
-                message: 'BACKUP_MONGO_URI environment variable is not set'
-            });
-        }
-
-        const result = await runBackup(SOURCE_URI, BACKUP_URI, 'monthly');
-        res.json({
-            success: true,
-            message: result.skipped
-                ? `Monthly backup for ${result.identifier} already exists`
-                : 'Monthly backup completed',
-            ...result,
-        });
-    } catch (error) {
-        console.error('Monthly backup error:', error.name);
-        res.status(500).json({
-            error: 'Backup failed',
-            message: 'Backup operation failed'
-        });
-    }
-});
+    router.get('/' + type, (req, res) => {
+        if (req.method !== 'GET' || !authorized(req.headers.authorization)) return res.sendStatus(401);
+        return execute(req, res);
+    });
+    router.post('/' + type, verifyCronSecret, execute);
+}
 
 /**
  * @route   GET /api/backup/list
