@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context';
 import { useSearchDelay } from '../utils/useSearchDelay';
 import { assessmentAPI, companyAPI } from '../services/api';
@@ -143,7 +143,22 @@ function Transfer({ id, item }) {
     </div>;
 }
 
+function DeleteExperience({ id, item, notes }) {
+    const { busy, run, error } = useAction();
+    const remove = () => {
+        const warning = notes ? ' This also deletes ' + notes + ' attached solution(s) or note(s).' : '';
+        if (window.confirm('Delete this OA experience by ' + (item.author?.fullName || 'a former student') + '?' + warning + ' This cannot be undone.')) {
+            run(() => assessmentAPI.remove(id, item._id));
+        }
+    };
+    return <>
+        <button type="button" disabled={busy} onClick={remove} className="btn btn-ghost btn-sm oa-delete">Delete experience</button>
+        {error}
+    </>;
+}
+
 export function SharedOA({ id, onLink, student, readOnly = false }) {
+    const [selected, select] = useState('');
     const { user, isAdmin } = useAuth();
     const { data, isError, refetch } = useQuery({
         queryKey: ['assessments', 'detail', id, user._id],
@@ -158,23 +173,36 @@ export function SharedOA({ id, onLink, student, readOnly = false }) {
     if (!data) return <p role="status">Loading assessment…</p>;
     const { assessment, placement, participants, solutions } = data;
     const canEdit = person => isAdmin || user._id === person?._id;
-    const info = assessment.items.map(item => [
+    const roles = placement.roles.filter(role => assessment.items.some(item => item.roleKeys.includes(role.key)));
+    const active = roles.some(role => role.key === selected) ? selected : '';
+    const visible = active ? assessment.items.filter(item => item.roleKeys.includes(active)) : assessment.items;
+    const info = visible.map(item => [
         roleNames(placement.roles.filter(role => item.roleKeys.includes(role.key))),
         item.month && new Date(item.year, item.month - 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
         item.duration && item.duration + ' min',
     ].filter(Boolean).join(' · '));
     const same = info.every(value => value === info[0]);
     return <section className="shared-oa">
-        {same && <header><p>{info[0]}</p></header>}
+        {roles.length > 0 && <label className="oa-filter">Filter experiences by role
+            <select className="form-select" value={active} onChange={e => select(e.target.value)}>
+                <option value="">All roles ({assessment.items.length})</option>
+                {roles.map(role => <option key={role.key} value={role.key}>
+                    {role.name} ({assessment.items.filter(item => item.roleKeys.includes(role.key)).length})
+                </option>)}
+            </select>
+        </label>}
+        {!visible.length && <p>No experiences shared yet.</p>}
+        {same && visible.length > 0 && <header><p>{info[0]}</p></header>}
         {!readOnly && <Participation id={id} roles={placement.roles} {...{ participants, onLink, student }} />}
-        {!readOnly && !onLink && <AddExperience id={id} company={data.company} placement={placement} />}
-        {assessment.items.map((item, index) => <section key={item._id} className="oa-item" id={'item-' + item._id}>
+        {!readOnly && !onLink && <AddExperience year={assessment.year} id={id} company={data.company} placement={placement} />}
+        {visible.map((item, index) => <section key={item._id} className="oa-item" id={'item-' + item._id}>
             <Author person={item.author} />
             {!same && <small>{info[index]}</small>}
             <QuestionText className="question-text" html={item.body} />
             {!readOnly && !student && <div className="oa-actions">
                 {canEdit(item.author) && <Contribution label="Edit experience" initial={item.body}
                     onSave={body => assessmentAPI.edit(id, item._id, body)} />}
+                {canEdit(item.author) && <DeleteExperience id={id} item={item} notes={solutions.filter(entry => entry.item === item._id).length} />}
                 {isAdmin && <Transfer id={id} item={item} />}
                 <Contribution label="+ Solution or note" onSave={body => assessmentAPI.reply(id, item._id, body)} />
             </div>}
@@ -200,12 +228,12 @@ export function LinkedOA({ id }) {
     </div>;
 }
 
-function ExperienceEditor({ id, company, season, student, roles, round, update, onPublished, onConflict }) {
+function ExperienceEditor({ id, company, season, year = season, student, roles, round, update, onPublished, onConflict }) {
     const { user } = useAuth();
     const { busy, run, error } = useAction();
     const [preview, setPreview] = useState(false);
     const publish = () => {
-        const summary = [company.name, seasonLabel(season), roleNames(roles), (student || user).fullName].filter(Boolean).join(' · ');
+        const summary = [company.name, seasonLabel(season), 'OA ' + (round.year ?? year), roleNames(roles), (student || user).fullName].filter(Boolean).join(' · ');
         if (!window.confirm('Publish this OA experience now? It will remain public to students even if you leave this draft.\n\n' + summary)) return;
         const payload = {
             company: company._id, season, roles: roles.map(({ key, name }) => ({ key, name })),
@@ -246,9 +274,17 @@ function ExperienceEditor({ id, company, season, student, roles, round, update, 
     </div>;
 }
 
-function AddExperience({ id, company, placement }) {
+function AddExperience({ id, company, placement, year }) {
     const [open, setOpen] = useState(false);
     const [round, setRound] = useState({});
+    const navigate = useNavigate();
+    const targetYear = round.year ?? year;
+    const different = targetYear !== year;
+    const target = useQuery({
+        queryKey: ['assessments', 'list', company, placement.season, targetYear],
+        queryFn: async ({ signal }) => (await assessmentAPI.list(company, placement.season, targetYear, signal)).data,
+        enabled: open && different,
+    });
     const [keys, setKeys] = useState(placement.roles.length === 1 ? [placement.roles[0].key] : []);
     const { data } = useQuery({
         queryKey: ['company', company],
@@ -269,13 +305,21 @@ function AddExperience({ id, company, placement }) {
                 : keys.filter(key => key !== role.key))} /> {role.name}
         </label>)}
         <label>Assessment month (optional)
-            <input type="month" className="form-input" onChange={e => {
+            <input type="month" min="1900-01" max="9999-12" className="form-input" onChange={e => {
                 const [year, month] = e.target.value.split('-').map(Number);
                 update({ year: year || undefined, month: month || undefined });
             }} value={round.year ? round.year + '-' + String(round.month).padStart(2, '0') : ''} />
         </label>
-        <ExperienceEditor {...{ id, round, update }} company={{ _id: company, name: data?.name }} season={placement.season}
-            roles={roles.filter(role => keys.includes(role.key))} onPublished={() => { setOpen(false); setRound({}); }} />
+        <small>Posting to the {targetYear} OA{different ? ' on a separate card' : ''} for {seasonLabel(placement.season)}.</small>
+        {different && !target.data ? (target.isError
+            ? <button type="button" onClick={() => target.refetch()}>Retry OA lookup</button>
+            : <small>Checking for an OA...</small>) :
+        <ExperienceEditor id={different ? target.data[0]?._id : id} {...{ round, update, year }} onConflict={() => target.refetch()} company={{ _id: company, name: data?.name }} season={placement.season}
+            roles={roles.filter(role => keys.includes(role.key))} onPublished={published => {
+                setOpen(false);
+                setRound({});
+                if (published !== id) navigate('/questions/' + published + '?track=placement');
+            }} />}
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Cancel</button>
     </div>;
 }
@@ -283,8 +327,8 @@ function AddExperience({ id, company, placement }) {
 export function AssessmentPicker({ company, season, student, roles, round, update }) {
     const [adding, setAdding] = useState(false);
     const { data, isError, refetch } = useQuery({
-        queryKey: ['assessments', 'list', company?._id, season],
-        queryFn: async ({ signal }) => (await assessmentAPI.list(company._id, season, signal)).data,
+        queryKey: ['assessments', 'list', company?._id, season, round.year ?? season],
+        queryFn: async ({ signal }) => (await assessmentAPI.list(company._id, season, round.year ?? season, signal)).data,
         enabled: Boolean(company && !round.assessmentId),
     });
     const link = id => {
@@ -301,7 +345,8 @@ export function AssessmentPicker({ company, season, student, roles, round, updat
     if (!data) return <p>Checking for a shared OA...</p>;
     const id = data[0]?._id;
     return <div className="oa-picker">
-        {id && <SharedOA id={id} student={student} onLink={() => {
+        <strong>Shared OA · {round.year ?? season}</strong>
+        {id && <SharedOA key={id} id={id} student={student} onLink={() => {
             if (!round.question || window.confirm('Discard your unpublished experience and link this OA?')) link(id);
         }} />}
         {id && !adding && !round.question ?

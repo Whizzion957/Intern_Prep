@@ -41,7 +41,7 @@ const QuestionCard = ({ question, onDelete, showActions = true, isVisited = fals
                             )}
                         </h3>
                         <span className="question-date">
-                            {placement ? seasonLabel(placement.season) : monthNames[question.month - 1] + ' ' + question.year}
+                            {placement ? (question.assessment?.year ?? seasonLabel(placement.season)) : monthNames[question.month - 1] + ' ' + question.year}
                         </span>
                     </div>
                 </div>

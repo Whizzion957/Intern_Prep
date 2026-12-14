@@ -36,9 +36,12 @@ async function validateLinks(fields, company, previous) {
     const sets = await Question.find({
         _id: { $in: ids }, company: company._id, track: 'placement',
         'placement.season': season, assessment: { $exists: true },
-    }).select('assessment.label').lean();
+    }).select('assessment.year placement.rounds.year').lean();
     if (sets.length !== ids.length) return 'Choose an OA from this company and season.';
     for (const round of links) {
+        const card = sets.find(set => String(set._id) === String(round.assessmentId));
+        const year = card.assessment.year ?? card.placement?.rounds[0]?.year ?? season;
+        if (round.year != null && round.year !== year) return 'Link the OA for the correct assessment year.';
         round.stage = 'Shared OA';
     }
 }
@@ -55,7 +58,7 @@ function ownedSubmissions(questions, userId) {
         if (!question.assessment) return [question];
         return question.assessment.items.flatMap(item => String(item.author) === String(userId)
             ? [{ ...question, question: item.body, itemId: item._id,
-                assessment: { label: 'Shared OA' }, createdAt: item.createdAt }]
+                assessment: { label: 'Shared OA', year: question.assessment.year }, createdAt: item.createdAt }]
             : []);
     }).sort((a, b) => b.createdAt - a.createdAt);
 }

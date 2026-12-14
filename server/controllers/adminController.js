@@ -215,7 +215,7 @@ const addQuestionForUser = async (req, res) => {
 const getStats = async (req, res) => {
     try {
         const totalUsers = await User.countDocuments();
-        const totalQuestions = await Question.countDocuments();
+        const totalQuestions = await Question.countDocuments({ 'assessment.empty': { $ne: true } });
         const totalCompanies = await Company.countDocuments();
 
         // Questions by type

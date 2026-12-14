@@ -95,7 +95,7 @@ function TrackDashboard({ track }) {
                                         <span className="dashboard-recent-type">
                                             {question.assessment ? 'Shared OA' : question.placement ? roundSummary(question.placement.rounds) : question.type === 'oa' ? 'OA' : question.type === 'interview' ? 'Interview' : question.otherType || 'Other'}
                                         </span>{' '}
-                                        {question.year != null && <span className="dashboard-recent-year">{question.placement ? seasonLabel(question.placement.season) : question.year}</span>}
+                                        {question.year != null && <span className="dashboard-recent-year">{question.placement ? (question.assessment?.year ?? seasonLabel(question.placement.season)) : question.year}</span>}
                                     </span>
                                     <QuestionPreview preview={question.previewText} html={question.question} />
                                 </TrackLink>

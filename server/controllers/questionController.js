@@ -25,7 +25,7 @@ const getQuestions = async (req, res) => {
             limit = 20,
         } = req.query;
 
-        let query = {};
+        let query = { 'assessment.empty': { $ne: true } };
 
         if (track !== undefined) {
             if (!isQuestionTrack(track)) return res.status(400).json({ message: TRACK_REQUIRED });
@@ -50,7 +50,7 @@ const getQuestions = async (req, res) => {
         if (typeof req.query.role === 'string' && req.query.role) {
             query['placement.roles.name'] = req.query.role;
             // Combined filters must match a round actually taken for this role.
-            if (type) {
+            if (type || track === 'placement') {
                 const roleKey = { $arrayElemAt: [
                     { $ifNull: ['$placement.roles.key', []] },
                     { $indexOfArray: [{ $ifNull: ['$placement.roles.name', []] }, { $literal: req.query.role }] },
@@ -58,8 +58,10 @@ const getQuestions = async (req, res) => {
                 query.$expr = { $anyElementTrue: [{ $map: {
                     input: { $ifNull: ['$placement.rounds', []] }, as: 'round',
                     in: { $and: [
-                        { $eq: ['$$round.type', { $literal: type }] },
-                        { $eq: [{ $type: '$$round.assessmentId' }, 'missing'] },
+                        ...(type ? [
+                            { $eq: ['$$round.type', { $literal: type }] },
+                            { $eq: [{ $type: '$$round.assessmentId' }, 'missing'] },
+                        ] : []),
                         { $in: [roleKey, '$$round.roleKeys'] },
                     ] },
                 } }] };
@@ -137,6 +139,7 @@ const getQuestions = async (req, res) => {
                     { $arrayElemAt: ['$assessment.items.body', 0] }, { $arrayElemAt: ['$placement.rounds.question', 0] }] },
                 'assessment.label': 1,
                 'assessment.duration': 1,
+                'assessment.year': 1,
                 itemCount: { $size: { $ifNull: ['$assessment.items', []] } },
                 'placement.roles': 1,
                 'placement.season': 1,
@@ -553,7 +556,7 @@ const getRateLimitInfo = async (req, res) => {
 };
 
 async function placementFilters(req, res) {
-    const filter = { track: 'placement' };
+    const filter = { track: 'placement', 'assessment.empty': { $ne: true } };
     if ((req.query.company && !mongoose.isObjectIdOrHexString(req.query.company)) ||
         (req.query.season && !Number.isInteger(Number(req.query.season)))) {
         return res.status(400).json({ message: 'Invalid placement filters.' });

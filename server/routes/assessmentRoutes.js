@@ -17,12 +17,21 @@ const missing = res => res.status(404).json({ message: 'Assessment or contributi
 const staff = user => ['admin', 'superadmin'].includes(user.role);
 const scope = { track: 'placement', assessment: { $exists: true } };
 
+const cardYear = set => set.assessment.year ?? set.placement.rounds[0]?.year ?? set.placement.season;
+function cardFilter(company, season, year) {
+    return { ...scope, company, 'placement.season': season,
+        $or: [{ 'assessment.year': year }, { 'assessment.year': { $exists: false },
+            $expr: { $eq: [{ $ifNull: [{ $arrayElemAt: ['$placement.rounds.year', 0] }, season] }, year] } }] };
+}
+
 router.use(protect);
 
 router.get('/', async (req, res) => {
     const { company, season } = req.query;
     if (!isObjectIdOrHexString(company) || !Number.isInteger(Number(season))) return bad(res, 'Choose a company and season.');
-    const oa = await Question.findOne({ ...scope, company, 'placement.season': Number(season) }).select('_id').lean();
+    const year = Number(req.query.year ?? season);
+    if (!Number.isInteger(year)) return bad(res, 'Choose an assessment year.');
+    const oa = await Question.findOne(cardFilter(company, Number(season), year)).select('_id').lean();
     res.json(oa ? [oa] : []);
 });
 
@@ -61,15 +70,18 @@ router.post('/', createRateLimiter('questions'), async (req, res) => {
     const last = await Question.findOne({ company }).sort({ questionNumber: -1 }).select('questionNumber');
     Object.assign(item, { roleKeys: fields.placement.rounds[0].roleKeys, month, year, duration });
     if (Question.db.readyState === 1) await Question.init();
+    const filter = cardFilter(company, season, year ?? season);
+    const legacy = await Question.exists({ ...filter, 'assessment.year': { $exists: false } });
+    if (legacy) return res.status(409).json({ assessmentId: legacy._id, message: 'An OA already exists for this year.' });
     let set;
     try {
         set = await Question.create({
             ...fields, company, track: 'placement', submittedBy: owner._id, questionNumber: (last?.questionNumber || 0) + 1,
-            assessment: { label: 'Shared OA', duration, items: [item] },
+            assessment: { label: 'Shared OA', year: year ?? season, duration, items: [item] },
         });
     } catch (error) {
         if (error.code !== 11000) throw error;
-        const existing = await Question.findOne({ ...scope, company, 'placement.season': season }).select('_id');
+        const existing = await Question.findOne(filter).select('_id');
         if (!existing) throw error;
         return res.status(409).json({ assessmentId: existing._id, message: 'An OA already exists. Add your experience to it.' });
     }
@@ -81,7 +93,7 @@ router.post('/', createRateLimiter('questions'), async (req, res) => {
 router.use('/:id', async (req, res, next) => {
     if (!isObjectIdOrHexString(req.params.id)) return missing(res);
     const set = await Question.findOne({ ...scope, _id: req.params.id })
-        .select('placement assessment.legacyRoleKeys assessment.label assessment.items._id assessment.items.author company questionNumber');
+        .select('placement assessment.year assessment.empty assessment.legacyRoleKeys assessment.label assessment.items._id assessment.items.author company questionNumber');
     if (!set) return missing(res);
     req.assessment = set;
     next();
@@ -94,6 +106,7 @@ router.get('/:id', async (req, res) => {
         Participation.find({ assessment: id }).populate('student', identity).sort({ createdAt: 1 }).lean(),
         Solution.find({ assessment: id }).populate('author', identity).sort({ createdAt: 1 }).lean(),
     ]);
+    set.assessment.year = cardYear(set);
     const people = new Map();
     for (const entry of participants) {
         if (entry.student) people.set(String(entry.student._id), { ...entry, confirmed: true, contributor: false });
@@ -130,6 +143,9 @@ router.delete('/:id/participation', async (req, res) => {
 router.post('/:id/items', createRateLimiter('questions'), async (req, res) => {
     const set = req.assessment;
     const { userId, month, year, duration, roles } = req.body;
+    if ((year != null && year !== cardYear(set)) || (req.body.season != null && req.body.season !== set.placement.season)) {
+        return bad(res, 'Choose the matching year and season in Add Question to post to a different OA card.');
+    }
     if (userId && req.user.role !== 'superadmin') return res.sendStatus(403);
     if (userId && (!isObjectIdOrHexString(userId) || !await User.exists({ _id: userId }))) return bad(res, 'Invalid student.');
     const item = contribution(req.body.body, userId || req.user._id);
@@ -161,12 +177,16 @@ router.post('/:id/items', createRateLimiter('questions'), async (req, res) => {
         if (extra.length) {
             filter['placement.roles'] = { $size: previous.length };
             update.$push['placement.roles'] = { $each: extra };
-            update.$push['placement.rounds.0.roleKeys'] = { $each: extra.map(r => r.key) };
             if (!set.assessment.legacyRoleKeys) update.$set = { 'assessment.legacyRoleKeys': previous.map(r => r.key) };
             set.placement.roles.push(...extra);
         }
     }
     Object.assign(item, { month, year, duration });
+    update.$addToSet = { 'placement.rounds.0.roleKeys': { $each: item.roleKeys } };
+    filter['assessment.empty'] = set.assessment.empty ? true : { $ne: true };
+    if (set.assessment.empty) {
+        update.$set = { ...update.$set, 'assessment.empty': false, previewText: previewText(item.body), submittedBy: item.author };
+    }
     const result = await Question.updateOne(filter, update, { runValidators: true });
     if (!result.modifiedCount) return res.status(409).json({ message: 'Duplicate experience or roles changed. Check the OA and retry.' });
     if (employer && update.$push['placement.roles']) await reportMissingRoles(set, employer, req.user);
@@ -180,6 +200,32 @@ router.param('item', (req, res, next, id) => {
     if (!item) return missing(res);
     req.item = item;
     next();
+});
+
+router.delete('/:id/items/:item', async (req, res) => {
+    const { item, user, assessment: set } = req;
+    if (!staff(user) && !item.author.equals(user._id)) return res.sendStatus(403);
+    const current = await Question.findById(set._id).select('assessment placement updatedAt').lean();
+    const remaining = current.assessment.items.filter(entry => !entry._id.equals(item._id));
+    const fallback = current.assessment.legacyRoleKeys || current.placement.rounds[0].roleKeys;
+    const changes = {
+        'assessment.empty': !remaining.length,
+        'placement.rounds.0.roleKeys': [...new Set(remaining.flatMap(entry => entry.roleKeys ?? fallback))],
+    };
+    if (!current.assessment.legacyRoleKeys) changes['assessment.legacyRoleKeys'] = fallback;
+    if (current.assessment.items[0]?._id.equals(item._id)) {
+        changes.previewText = remaining.length ? previewText(remaining[0].body) : '';
+        if (remaining.length) changes.submittedBy = remaining[0].author;
+    }
+    // Keep the card ID for linked interviews and explicit confirmations.
+    const result = await Question.updateOne({
+        _id: set._id, updatedAt: current.updatedAt,
+        'assessment.items': { $elemMatch: { _id: item._id, author: item.author } },
+    }, { $pull: { 'assessment.items': { _id: item._id } }, $set: changes });
+    if (!result.matchedCount) return res.status(409).json({ message: 'The OA changed. Refresh and try again.' });
+    await Solution.deleteMany({ assessment: set._id, item: item._id });
+    await logQuestion(user, 'QUESTION_DELETE', set, req, { item: item._id });
+    res.sendStatus(204);
 });
 
 router.patch('/:id/items/:item', async (req, res) => {

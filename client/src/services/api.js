@@ -98,12 +98,13 @@ export const companyTipAPI = {
 
 // Shared placement OAs
 export const assessmentAPI = {
-    list: (company, season, signal) => api.get('/assessments', { params: { company, season }, signal }),
+    list: (company, season, year, signal) => api.get('/assessments', { params: { company, season, year }, signal }),
     get: (id, signal) => api.get('/assessments/' + id, { signal }),
     create: data => api.post('/assessments', data),
     confirm: (id, results) => api.put('/assessments/' + id + '/participation', { results }),
     withdraw: id => api.delete('/assessments/' + id + '/participation'),
     add: (id, data) => api.post('/assessments/' + id + '/items', data),
+    remove: (id, item) => api.delete('/assessments/' + id + '/items/' + item),
     recipients: (search, exclude, signal) => api.get('/assessments/recipients', { params: { search, exclude }, signal }),
     edit: (id, item, body) => api.patch('/assessments/' + id + '/items/' + item, { body }),
     transfer: (id, item, userId) => api.put('/assessments/' + id + '/items/' + item + '/transfer', { userId }),

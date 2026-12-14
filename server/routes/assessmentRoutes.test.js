@@ -62,6 +62,7 @@ function fixture(t) {
 test('creating a shared set validates roles and assigns the signed-in author', async t => {
     fixture(t);
     t.mock.method(Company, 'findById', async () => company);
+    t.mock.method(Question, 'exists', async () => null);
     let inserted;
     t.mock.method(Question.collection, 'insertOne', async doc => {
         inserted = doc;

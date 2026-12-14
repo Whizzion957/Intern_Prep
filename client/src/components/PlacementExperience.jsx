@@ -49,7 +49,7 @@ function RoundEditor({ company, season, student, legacy, round, index, count, ro
                 </select>
             </label>
             <label>Month &amp; year (optional)
-                <input type="month" className="form-input" min="1900-01" max="9999-12"
+                <input type="month" disabled={Boolean(round.assessmentId)} className="form-input" min="1900-01" max="9999-12"
                     value={round.year ? round.year + '-' + String(round.month).padStart(2, '0') : ''}
                     onChange={e => {
                         const [year, month] = e.target.value.split('-').map(Number);

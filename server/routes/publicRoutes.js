@@ -34,7 +34,7 @@ router.get('/stats', async (req, res) => {
         }
 
         const [questions, companies, students] = await Promise.all([
-            Question.countDocuments(),
+            Question.countDocuments({ 'assessment.empty': { $ne: true } }),
             Company.countDocuments(),
             // Real accounts only: skip seeded placeholders and the SYSTEM user
             User.countDocuments({

@@ -54,7 +54,7 @@ export default function QuestionBody({ question }) {
                                 : getTypeBadge(question.type, question.otherType)}{' '}
                             {isTrack(question.track) && <span className="badge badge-info">{TRACKS[question.track].label}</span>}{' '}
                             <span className="question-detail-date">
-                                {placement ? seasonLabel(placement.season) : monthNames[question.month - 1] + ' ' + question.year}
+                                {placement ? (question.assessment?.year ?? seasonLabel(placement.season)) : monthNames[question.month - 1] + ' ' + question.year}
                             </span>
                         </div>
                     </div>

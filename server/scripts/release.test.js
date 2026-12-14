@@ -230,4 +230,31 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.equal(scheduled.success, true);
     assert.equal((await runBackup(source, archive, 'daily')).skipped, true);
     assert.equal((await restored.collection('users').findOne({ email })).googleSubject, 'student');
+
+    const migrate = require('./assessmentYears');
+    await questions.createIndex({ company: 1, 'placement.season': 1 }, {
+        unique: true, partialFilterExpression: { track: 'placement', assessment: { $exists: true } },
+    });
+    await questions.updateOne({ 'assessment.label': 'A' }, { $unset: { 'assessment.year': 1 } });
+    assert.equal((await migrate(questions)).backfills, 1);
+    assert.equal((await migrate(questions, true)).obsolete.length, 1);
+    assert.equal((await migrate(questions, true)).backfills, 0);
+    const next = { company: company.id, season: 2026, roles, month: 1, year: 2027, body: 'January experience' };
+    await request(path + '/items', 400, other.token, next);
+    const january = await request('/assessments', 201, other.token, next);
+    const selection = await request('/assessments?company=' + company.id + '&season=2026&year=2027', 200, token);
+    assert.equal(selection[0]._id, january._id);
+    assert.equal((await list('type=oa')).pagination.total, 2);
+    await request(first, 403, other.token, undefined, 'DELETE');
+    const januaryPath = '/assessments/' + january._id;
+    const own = (await request(januaryPath, 200, other.token)).assessment.items[0];
+    await request(januaryPath + '/items/' + own._id, 204, other.token, undefined, 'DELETE');
+    assert.equal((await list('type=oa')).pagination.total, 1);
+    await request(januaryPath + '/items', 201, other.token, next);
+    const republished = (await request(januaryPath, 200, token)).assessment.items[0];
+    await request(januaryPath + '/items/' + republished._id, 204, token, undefined, 'DELETE');
+    await request(first, 204, token, undefined, 'DELETE');
+    assert.equal((await list('type=oa&view=preview')).questions[0].previewText, 'Second problem');
+    await request(item, 204, token, undefined, 'DELETE');
+    assert.equal((await request(path, 200, token)).solutions.length, 0);
 });
