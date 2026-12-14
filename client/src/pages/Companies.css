@@ -226,7 +226,6 @@
     padding-top: .65rem;
 }
 .catalogue-pay b { color: color-mix(in srgb, #12ac88 60%, var(--text-primary)); font-size: 1rem; }
-.catalogue-pay small { background: var(--background); padding: .1rem .4rem; border-radius: .4rem; }
 
 @media (max-width: 768px) {
     .companies-page { padding: 1.5rem 1rem; }

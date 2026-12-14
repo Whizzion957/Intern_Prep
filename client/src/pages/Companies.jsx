@@ -106,7 +106,7 @@ const icons = {
 
 function CompanyCard({ item, track, season, sort, rank }) {
     const [failed, setFailed] = useState(false);
-    const { name, logo, role, amount, label, count, hires } = item;
+    const { name, logo, role, amount, count, hires } = item;
     const placement = track === 'placement';
     const unlisted = placement && !count;
     const suffix = placement && season && count ? '?season=' + season : '';
@@ -123,7 +123,6 @@ function CompanyCard({ item, track, season, sort, rank }) {
                 {!unlisted && <span className="catalogue-pay">
                     {sort === 'hires' && <b>{hires == null ? 'Hires unknown' : hires + (hires === 1 ? ' hire' : ' hires')}</b>}
                     {amount != null ? <b>{compact(amount)}{!placement && '/mo'}</b> : missingPay}
-                    {amount != null && label && <small>{label}</small>}
                 </span>}
             </span>
         </Link>
