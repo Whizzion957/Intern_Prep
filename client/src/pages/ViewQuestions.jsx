@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context';
+import EmptyOAs from '../components/EmptyOAs';
 import QuestionCard from '../components/QuestionCard';
 import { questionAPI, companyAPI } from '../services/api';
 import { seasonLabel } from '../utils/placements';
@@ -10,7 +11,7 @@ import { getTrack } from '../utils/tracks';
 import './ViewQuestions.css';
 
 const ViewQuestions = () => {
-    const { user } = useAuth();
+    const { user, isAdmin } = useAuth();
     const track = getTrack(useLocation());
     const heading = track === 'internship' ? 'Internship questions' : track === 'placement' ? 'Placement questions' : 'All questions';
     const [searchParams, setSearchParams] = useSearchParams();
@@ -327,6 +328,7 @@ const ViewQuestions = () => {
                 )}
             </div>
 
+            {isAdmin && track === 'placement' && <EmptyOAs />}
             <div className="results-info">
                 <span>{pagination.total} question{pagination.total !== 1 ? 's' : ''} found</span>
             </div>

@@ -25,6 +25,7 @@ export function invalidateWrite({ url, method }) {
     if (/^\/questions\/[^/]+\/visit$/.test(url)) return;
     if (/^\/(questions|assessments|admin\/questions)(\/|$)/.test(url)) {
         keys = [...questions, 'public-stats', 'reports'];
+        if (method === 'delete' && /^\/assessments\/[^/]+$/.test(url)) keys.push('visited-questions');
     } else if (url.startsWith('/companies') && !url.includes('/tips')) {
         keys = ['company-catalogue', 'company', 'public-stats'];
         if (url.endsWith('/logo')) keys.push(...questions);

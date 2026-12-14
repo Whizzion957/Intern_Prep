@@ -98,6 +98,8 @@ export const companyTipAPI = {
 
 // Shared placement OAs
 export const assessmentAPI = {
+    empty: signal => api.get('/assessments/empty', { signal }),
+    deleteEmpty: id => api.delete('/assessments/' + id),
     list: (company, season, year, signal) => api.get('/assessments', { params: { company, season, year }, signal }),
     get: (id, signal) => api.get('/assessments/' + id, { signal }),
     create: data => api.post('/assessments', data),

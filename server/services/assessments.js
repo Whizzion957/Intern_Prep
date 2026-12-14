@@ -41,10 +41,13 @@ async function validateLinks(fields, company, previous) {
     const sets = await Question.find({
         _id: { $in: ids }, company: company._id, track: 'placement',
         'placement.season': season, assessment: { $exists: true },
-    }).select('assessment.year placement.rounds.year').lean();
+    }).select('assessment.year assessment.empty placement.rounds.year').lean();
     if (sets.length !== ids.length) return 'Choose an OA from this company and season.';
     for (const round of links) {
         const card = sets.find(set => String(set._id) === String(round.assessmentId));
+        if (card.assessment.empty && !previous?.placement?.rounds.some(r => String(r.assessmentId) === String(round.assessmentId))) {
+            return 'This OA has no experiences. Add an experience before linking it.';
+        }
         const year = card.assessment.year ?? card.placement?.rounds[0]?.year ?? season;
         if (round.year != null && round.year !== year) return 'Link the OA for the correct assessment year.';
         round.stage = 'Shared OA';

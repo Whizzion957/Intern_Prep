@@ -7,6 +7,7 @@ import { assessmentAPI, companyAPI } from '../services/api';
 import { roleNames } from '../utils/experience';
 import { seasonLabel } from '../utils/placements';
 import QuestionText from './QuestionText';
+import { DeleteEmptyOA } from './EmptyOAs';
 import QuestionEditor from './QuestionEditor';
 import './SharedOA.css';
 
@@ -159,6 +160,7 @@ function DeleteExperience({ id, item, notes }) {
 }
 
 export function SharedOA({ id, onLink, student, readOnly = false }) {
+    const navigate = useNavigate();
     const [selected, select] = useState('');
     const { user, isAdmin } = useAuth();
     const { data, isError, refetch } = useQuery({
@@ -193,6 +195,9 @@ export function SharedOA({ id, onLink, student, readOnly = false }) {
             </select>
         </label>}
         {!visible.length && <p>No experiences shared yet.</p>}
+        {isAdmin && !readOnly && !assessment.items.length && <DeleteEmptyOA id={id}
+            title={'this empty ' + assessment.year + ' OA'}
+            onDeleted={onLink ? undefined : () => navigate('/questions?track=placement', { replace: true })} />}
         {same && visible.length > 0 && <header><p>{info[0]}</p></header>}
         {!readOnly && roles.length > 0 && <Participation key={id} id={id} roles={roles} {...{ participants, onLink, student }} />}
         {visible.map((item, index) => <section key={item._id} className="oa-item" id={'item-' + item._id}>

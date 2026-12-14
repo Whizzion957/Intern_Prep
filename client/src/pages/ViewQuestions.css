@@ -374,3 +374,20 @@
         grid-template-columns: 1fr;
     }
 }
+.empty-oa-list {
+    margin: 1rem 0;
+    color: var(--text-secondary);
+    font-size: .9rem;
+}
+.empty-oa-list summary { cursor: pointer; }
+.empty-oa-list > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .65rem 0;
+    border-bottom: 1px solid var(--border);
+}
+.empty-oa-list a { color: var(--primary-light); }
+.empty-oa-list [role="alert"] { color: var(--error); }

@@ -35,6 +35,24 @@ router.get('/', async (req, res) => {
     res.json(oa ? [oa] : []);
 });
 
+const emptyCard = { ...scope, 'assessment.items': { $size: 0 } };
+
+router.get('/empty', admin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const cards = await Question.find(emptyCard)
+        .select('company questionNumber placement.season placement.rounds.year assessment.year')
+        .populate('company', 'name').sort({ updatedAt: -1 }).lean();
+    if (!cards.length) return res.json([]);
+    const linked = await Question.find({ 'placement.rounds.assessmentId': { $in: cards.map(card => card._id) } })
+        .select('questionNumber placement.rounds.assessmentId').lean();
+    res.json(cards.map(card => ({
+        id: card._id, company: card.company?.name || 'Unknown company', number: card.questionNumber,
+        season: card.placement.season, year: cardYear(card),
+        links: linked.filter(post => post.placement.rounds.some(round => card._id.equals(round.assessmentId)))
+            .map(post => ({ id: post._id, number: post.questionNumber })),
+    })));
+});
+
 router.get('/recipients', admin, async (req, res) => {
     const search = String(req.query.search || '').trim();
     if (search.length < 2 || search.length > 80) return bad(res, 'Enter 2 to 80 characters.');
@@ -137,6 +155,28 @@ router.get('/:id', async (req, res) => {
         });
     }
     res.json({ ...set, participants: [...people.values()], solutions });
+});
+
+router.delete('/:id', admin, async (req, res) => {
+    const card = req.assessment;
+    if (card.assessment.items.length) {
+        return res.status(409).json({ message: 'Only empty shared OAs can be deleted.' });
+    }
+    if (await Question.exists({ 'placement.rounds.assessmentId': card._id })) {
+        return res.status(409).json({ message: 'Unlink this OA from its interviews first. See Empty shared OAs under Placement questions.' });
+    }
+    if (await Solution.exists({ assessment: card._id })) {
+        return res.status(409).json({ message: 'This OA still has solutions or notes.' });
+    }
+    // Check again atomically in case a student repopulated this card.
+    const result = await Question.deleteOne({ ...emptyCard, _id: card._id, updatedAt: card.updatedAt });
+    if (!result.deletedCount) return res.status(409).json({ message: 'The OA changed. Refresh and try again.' });
+    await Promise.all([
+        Participation.deleteMany({ assessment: card._id }),
+        User.updateMany({ visitedQuestions: card._id }, { $pull: { visitedQuestions: card._id } }),
+        logQuestion(req.user, 'QUESTION_DELETE', card, req, { shared: true, empty: true }),
+    ]);
+    res.sendStatus(204);
 });
 
 router.put('/:id/participation', async (req, res) => {
