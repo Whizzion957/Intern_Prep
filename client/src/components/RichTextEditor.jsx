@@ -1,8 +1,20 @@
+import { useId } from 'react';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import './RichTextEditor.css';
+import './QuestionCode.css';
+
+function revealLinkEditor(event) {
+    const tooltip = event.target.closest('.ql-tooltip');
+    if (!tooltip) return;
+    // Quill focuses the input before it positions the tooltip.
+    requestAnimationFrame(() => {
+        if (tooltip.contains(document.activeElement)) tooltip.scrollIntoView({ block: 'nearest' });
+    });
+}
 
 const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px', syntax }) => {
+    const editorId = useId();
     const modules = {
         ...(syntax && { syntax }),
         toolbar: [
@@ -28,8 +40,10 @@ const RichTextEditor = ({ value, onChange, placeholder, minHeight = '150px', syn
     ];
 
     return (
-        <div className={syntax ? 'rich-text-editor question-editor' : 'rich-text-editor'} style={{ '--min-height': minHeight }}>
+        <div id={editorId} onFocusCapture={revealLinkEditor}
+            className={syntax ? 'rich-text-editor question-editor' : 'rich-text-editor'} style={{ '--min-height': minHeight }}>
             <ReactQuill
+                bounds={'#' + CSS.escape(editorId)}
                 theme="snow"
                 value={value}
                 onChange={onChange}

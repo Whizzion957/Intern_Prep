@@ -195,7 +195,6 @@ export function SharedOA({ id, onLink, student, readOnly = false }) {
         {!visible.length && <p>No experiences shared yet.</p>}
         {same && visible.length > 0 && <header><p>{info[0]}</p></header>}
         {!readOnly && roles.length > 0 && <Participation key={id} id={id} roles={roles} {...{ participants, onLink, student }} />}
-        {!readOnly && !onLink && <AddExperience year={assessment.year} id={id} company={data.company} placement={placement} />}
         {visible.map((item, index) => <section key={item._id} className="oa-item" id={'item-' + item._id}>
             <Author person={item.author} />
             {!same && <small>{info[index]}</small>}
@@ -214,6 +213,7 @@ export function SharedOA({ id, onLink, student, readOnly = false }) {
                     onSave={body => assessmentAPI.editReply(id, entry._id, body)} />}
             </div>)}
         </section>)}
+        {!readOnly && !onLink && <AddExperience year={assessment.year} id={id} company={data.company} placement={placement} />}
     </section>;
 }
 

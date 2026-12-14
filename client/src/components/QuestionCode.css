@@ -9,7 +9,7 @@
 .question-editor .ql-toolbar button.ql-code-block::after { content: "Code"; }
 .question-editor .ql-toolbar button.ql-code-block svg { width: 18px; }
 
-.question-editor .ql-editor .ql-code-block-container,
+.question-editor .ql-snow .ql-editor .ql-code-block-container,
 .question-snippet {
     position: relative;
     border: 1px solid var(--border);
@@ -21,18 +21,21 @@
     text-align: left;
 }
 
-.question-editor .ql-editor .ql-code-block-container {
-    padding: 3rem 1rem 1rem;
+.question-editor .ql-snow .ql-editor .ql-code-block-container {
+    padding: 0 1rem 1rem;
     overflow-x: auto;
 }
 
-.question-editor .ql-editor .ql-code-block-container select.ql-ui {
+.question-editor .ql-snow .ql-editor .ql-code-block-container select.ql-ui {
     display: block;
-    position: absolute;
-    top: 0.5rem;
-    left: 0.75rem;
-    right: auto;
-    width: auto;
+    position: sticky;
+    inset: auto;
+    left: 0;
+    margin: .65rem 0 .85rem;
+    width: 9rem;
+    max-width: 100%;
+    height: 2rem;
+    cursor: pointer;
     padding: 0.25rem 0.5rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);

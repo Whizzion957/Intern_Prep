@@ -1,6 +1,5 @@
 .question-logo {
     display: grid;
-    position: relative;
     place-items: center;
     flex: none;
     width: 2.75rem;
@@ -14,27 +13,12 @@
 }
 
 .question-logo img {
-    position: absolute;
-    inset: 0;
-    min-width: 0;
-    min-height: 0;
-}
-
-.question-logo .question-logo-backdrop {
     width: 100%;
     height: 100%;
+    min-width: 0;
+    min-height: 0;
     object-fit: cover;
-    filter: blur(10px);
-    transform: scale(1.6);
-}
-
-/* Keep the full logo centered over a background drawn from the same artwork. */
-.question-logo .question-logo-artwork {
-    margin: auto;
-    max-width: 100%;
-    max-height: 100%;
-    width: auto;
-    height: auto;
+    object-position: center;
 }
 
 .question-preview {

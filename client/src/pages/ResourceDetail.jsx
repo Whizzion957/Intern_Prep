@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Link from '../components/TrackLink';
 import { getTrack, withTrack } from '../utils/tracks';
-import DOMPurify from 'dompurify';
+import QuestionText from '../components/QuestionText';
 import { useAuth } from '../context';
 import { resourceAPI } from '../services/api';
 import './ResourceDetail.css';
@@ -56,7 +56,6 @@ const ResourceDetail = () => {
     }
 
     const canManage = user && (isAdmin || isSuperAdmin || resource.submittedBy?._id === user._id);
-    const sanitizedContent = DOMPurify.sanitize(resource.content);
 
     return (
         <div className="resource-detail-page">
@@ -120,10 +119,7 @@ const ResourceDetail = () => {
                 </header>
 
                 <div className="resource-body">
-                    <div 
-                        className="rich-text-content"
-                        dangerouslySetInnerHTML={{ __html: sanitizedContent }}
-                    />
+                    <QuestionText className="rich-text-content" html={resource.content} />
                 </div>
             </article>
         </div>

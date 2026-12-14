@@ -1,7 +1,7 @@
 .rich-text-editor {
     background: var(--surface);
     border-radius: var(--radius);
-    overflow: hidden;
+    overflow: visible;
 }
 
 .rich-text-editor .quill {
@@ -164,4 +164,53 @@
     margin-top: 1rem;
     margin-bottom: 0.5rem;
     font-weight: 600;
+}
+.rich-text-editor .ql-container.ql-snow .ql-tooltip {
+    z-index: 10;
+    scroll-margin: 5rem 0 1rem;
+    box-sizing: border-box;
+    max-width: calc(100% - 2px);
+    padding: .5rem .65rem;
+    background: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+}
+
+.rich-text-editor .ql-snow .ql-tooltip:not(.ql-hidden) {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.rich-text-editor .ql-snow .ql-tooltip[data-mode="link"]::before,
+.rich-text-editor .ql-snow .ql-tooltip:not(.ql-editing)::before {
+    display: none;
+}
+
+.rich-text-editor .ql-snow .ql-tooltip input[type="text"] {
+    min-width: 0;
+    width: 16rem;
+    padding: .4rem .5rem;
+    height: auto;
+    background: var(--background);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font: inherit;
+}
+
+.rich-text-editor .ql-snow .ql-tooltip a {
+    color: var(--primary-light);
+}
+
+.rich-text-editor .ql-snow .ql-tooltip a.ql-preview {
+    min-width: 0;
+}
+
+.rich-text-editor .ql-snow .ql-tooltip a.ql-action::after {
+    margin: 0;
+    padding: 0;
+    border: none;
 }

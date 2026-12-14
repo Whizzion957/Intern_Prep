@@ -6,16 +6,14 @@ export function QuestionLogo({ company }) {
     const initials = company?.name?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
     return (
         <span className="question-logo" aria-hidden="true">
-            {company?.logo ? <>
-                <img className="question-logo-backdrop" src={company.logo} decoding="async" loading="lazy" alt="" />
+            {company?.logo ? (
                 <img
-                    className="question-logo-artwork"
                     src={company.logo}
                     decoding="async"
                     loading="lazy"
                     alt=""
                 />
-            </> : initials || '?'}
+            ) : initials || '?'}
         </span>
     );
 }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getTrack, withTrack } from '../utils/tracks';
-import RichTextEditor from '../components/RichTextEditor';
+import QuestionEditor from '../components/QuestionEditor';
 import { resourceAPI } from '../services/api';
 import './AddResource.css';
 
@@ -115,7 +115,7 @@ const AddResource = () => {
 
                     <div className="form-group">
                         <label className="form-label">Resource Content *</label>
-                        <RichTextEditor
+                        <QuestionEditor
                             value={formData.content}
                             onChange={(value) => setFormData((prev) => ({ ...prev, content: value }))}
                             placeholder="Write your resource content here..."

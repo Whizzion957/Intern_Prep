@@ -2,7 +2,7 @@ import { queryClient } from '../services/cache';
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getTrack, withTrack } from '../utils/tracks';
-import RichTextEditor from '../components/RichTextEditor';
+import QuestionEditor from '../components/QuestionEditor';
 import { resourceAPI } from '../services/api';
 import './AddResource.css'; // Reusing AddResource styles
 
@@ -151,7 +151,7 @@ const EditResource = () => {
 
                     <div className="form-group">
                         <label className="form-label">Resource Content *</label>
-                        <RichTextEditor
+                        <QuestionEditor
                             value={formData.content}
                             onChange={(value) => setFormData((prev) => ({ ...prev, content: value }))}
                             placeholder="Write your resource content here..."
