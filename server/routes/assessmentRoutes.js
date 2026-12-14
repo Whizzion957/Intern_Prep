@@ -7,7 +7,7 @@ const Question = require('../models/Question');
 const { Company } = require('../models/Company');
 const User = require('../models/User');
 const { Participation, Solution } = require('../models/Assessment');
-const { contribution, validateResults } = require('../services/assessments');
+const { contribution, experienceRoles, confirmationKeys } = require('../services/assessments');
 const { experienceFields, reportMissingRoles } = require('../services/placementExperience');
 const { logQuestion } = require('../services/activityLogger');
 
@@ -93,7 +93,7 @@ router.post('/', createRateLimiter('questions'), async (req, res) => {
 router.use('/:id', async (req, res, next) => {
     if (!isObjectIdOrHexString(req.params.id)) return missing(res);
     const set = await Question.findOne({ ...scope, _id: req.params.id })
-        .select('placement assessment.year assessment.empty assessment.legacyRoleKeys assessment.label assessment.items._id assessment.items.author company questionNumber');
+        .select('updatedAt placement assessment.year assessment.empty assessment.legacyRoleKeys assessment.label assessment.items._id assessment.items.author assessment.items.roleKeys company questionNumber');
     if (!set) return missing(res);
     req.assessment = set;
     next();
@@ -107,9 +107,17 @@ router.get('/:id', async (req, res) => {
         Solution.find({ assessment: id }).populate('author', identity).sort({ createdAt: 1 }).lean(),
     ]);
     set.assessment.year = cardYear(set);
+    const active = experienceRoles(set);
+    set.placement.roles = active['placement.roles'];
+    const allowed = active['placement.rounds.0.roleKeys'];
     const people = new Map();
     for (const entry of participants) {
-        if (entry.student) people.set(String(entry.student._id), { ...entry, confirmed: true, contributor: false });
+        if (!entry.student || !allowed.length) continue;
+        const roleKeys = confirmationKeys(entry, allowed);
+        if (entry.roleKeys?.length && !roleKeys.length) continue;
+        people.set(String(entry.student._id), {
+            student: entry.student, _id: entry._id, roleKeys, confirmed: true, contributor: false,
+        });
     }
     const first = set.placement.rounds[0];
     for (const item of set.assessment.items) {
@@ -121,17 +129,25 @@ router.get('/:id', async (req, res) => {
         }
         if (!item.author) continue;
         const key = String(item.author._id);
-        const person = people.get(key) || { student: item.author, _id: key, confirmed: false, results: [] };
-        people.set(key, { ...person, contributor: true });
+        const person = people.get(key) || { student: item.author, _id: key, confirmed: false, roleKeys: [] };
+        people.set(key, {
+            ...person, contributor: true,
+            contributedKeys: [...new Set([...(person.contributedKeys || []), ...item.roleKeys])],
+            roleKeys: [...new Set([...person.roleKeys, ...item.roleKeys])],
+        });
     }
     res.json({ ...set, participants: [...people.values()], solutions });
 });
 
 router.put('/:id/participation', async (req, res) => {
-    const results = validateResults(req.body.results ?? [], req.assessment.placement.roles);
-    if (!results) return bad(res, 'Check the results for the selected roles.');
-    const filter = { assessment: req.params.id, student: req.user._id };
-    await Participation.updateOne(filter, { $set: { results } }, { upsert: true, runValidators: true });
+    const { roleKeys } = req.body;
+    const allowed = experienceRoles(req.assessment)['placement.rounds.0.roleKeys'];
+    if (!Array.isArray(roleKeys) || !roleKeys.length || roleKeys.length > allowed.length ||
+        new Set(roleKeys).size !== roleKeys.length || roleKeys.some(key => !allowed.includes(key))) {
+        return bad(res, 'Choose one or more roles from this OA.');
+    }
+    const filter = { assessment: req.assessment._id, student: req.user._id };
+    await Participation.updateOne(filter, { $set: { roleKeys }, $unset: { results: 1 } }, { upsert: true, runValidators: true, strict: false });
     res.sendStatus(204);
 });
 
@@ -154,10 +170,11 @@ router.post('/:id/items', createRateLimiter('questions'), async (req, res) => {
         return bad(res, 'Enter duration in minutes from 1 to 1440.');
     }
     const { season, roles: previous } = set.placement;
-    const filter = { _id: set._id, 'assessment.items.digest': { $ne: item.digest } };
+    const filter = { _id: set._id, updatedAt: set.updatedAt, 'assessment.items.digest': { $ne: item.digest } };
     const update = { $push: { 'assessment.items': item } };
     let employer;
     item.roleKeys = previous.map(role => role.key);
+    if (!previous.length && roles === undefined) return bad(res, 'Choose a role for your experience.');
     if (roles !== undefined || month != null || year != null) {
         if (!Array.isArray(roles)) return bad(res, 'Choose roles.');
         employer = await Company.findById(set.company);
@@ -175,7 +192,6 @@ router.post('/:id/items', createRateLimiter('questions'), async (req, res) => {
             item.roleKeys.push(existing?.key || role.key);
         }
         if (extra.length) {
-            filter['placement.roles'] = { $size: previous.length };
             update.$push['placement.roles'] = { $each: extra };
             if (!set.assessment.legacyRoleKeys) update.$set = { 'assessment.legacyRoleKeys': previous.map(r => r.key) };
             set.placement.roles.push(...extra);
@@ -207,22 +223,27 @@ router.delete('/:id/items/:item', async (req, res) => {
     if (!staff(user) && !item.author.equals(user._id)) return res.sendStatus(403);
     const current = await Question.findById(set._id).select('assessment placement updatedAt').lean();
     const remaining = current.assessment.items.filter(entry => !entry._id.equals(item._id));
-    const fallback = current.assessment.legacyRoleKeys || current.placement.rounds[0].roleKeys;
-    const changes = {
-        'assessment.empty': !remaining.length,
-        'placement.rounds.0.roleKeys': [...new Set(remaining.flatMap(entry => entry.roleKeys ?? fallback))],
-    };
-    if (!current.assessment.legacyRoleKeys) changes['assessment.legacyRoleKeys'] = fallback;
+    const changes = { ...experienceRoles(current, remaining), 'assessment.empty': !remaining.length };
+    const removed = current.placement.roles.map(role => role.key)
+        .filter(key => !changes['placement.rounds.0.roleKeys'].includes(key));
     if (current.assessment.items[0]?._id.equals(item._id)) {
         changes.previewText = remaining.length ? previewText(remaining[0].body) : '';
         if (remaining.length) changes.submittedBy = remaining[0].author;
     }
-    // Keep the card ID for linked interviews and explicit confirmations.
+    // Keep the card ID for linked interviews.
     const result = await Question.updateOne({
         _id: set._id, updatedAt: current.updatedAt,
         'assessment.items': { $elemMatch: { _id: item._id, author: item.author } },
     }, { $pull: { 'assessment.items': { _id: item._id } }, $set: changes });
     if (!result.matchedCount) return res.status(409).json({ message: 'The OA changed. Refresh and try again.' });
+    if (!remaining.length) {
+        await Participation.deleteMany({ assessment: set._id, roleKeys: { $exists: false } });
+    }
+    if (removed.length) {
+        const scope = { assessment: set._id, roleKeys: { $in: removed } };
+        await Participation.deleteMany({ ...scope, roleKeys: { $in: removed, $nin: changes['placement.rounds.0.roleKeys'] } });
+        await Participation.updateMany(scope, { $pull: { roleKeys: { $in: removed } } });
+    }
     await Solution.deleteMany({ assessment: set._id, item: item._id });
     await logQuestion(user, 'QUESTION_DELETE', set, req, { item: item._id });
     res.sendStatus(204);

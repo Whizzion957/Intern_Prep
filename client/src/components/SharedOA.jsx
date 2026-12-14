@@ -43,10 +43,9 @@ function Participation({ id, roles, participants, onLink, student }) {
     const mine = participants.find(entry => entry.student?._id === user._id);
     const { busy, run, error } = useAction();
     const [editing, setEditing] = useState(false);
-    const [draft, setDraft] = useState({});
+    const [draft, setDraft] = useState([]);
     const save = () => {
-        const results = Object.entries(draft).filter(([, outcome]) => outcome).map(([key, outcome]) => ({ key, outcome }));
-        run(() => assessmentAPI.confirm(id, results), () => {
+        run(() => assessmentAPI.confirm(id, draft), () => {
             setEditing(false);
             onLink?.();
         });
@@ -54,34 +53,36 @@ function Participation({ id, roles, participants, onLink, student }) {
     return <div className="oa-participation">
         <details>
             <summary>{participants.length} {participants.length === 1 ? 'student' : 'students'} appeared for this OA</summary>
-            {participants.map(({ student: person, results, _id }) => <div className="oa-person" key={_id}>
+            {participants.map(({ student: person, roleKeys, _id }) => <div className="oa-person" key={_id}>
                 <Author person={person} />
-                {results.map(({ key, outcome }) => <small key={key}>{roles.find(role => role.key === key)?.name} · {outcome}</small>)}
+                <small>{roleNames(roles.filter(role => roleKeys?.includes(role.key)))}</small>
             </div>)}
         </details>
         {student ? <button type="button" className="btn btn-secondary btn-sm" onClick={onLink}>Link for {student.fullName}</button>
             : editing ? <div className="oa-editor">
-                <p>Your name will appear in the participant list. Only results you choose to disclose will be shown.</p>
-                {roles.map(role => <label key={role.key}>{role.name}
-                    <select className="form-select" value={draft[role.key] || ''}
-                        onChange={e => setDraft({ ...draft, [role.key]: e.target.value })}>
-                        <option value="">Not disclosed</option>
-                        <option>Selected</option><option>Not selected</option>
-                    </select>
-                </label>)}
+                <fieldset className="oa-confirm-roles">
+                    <legend>Which roles did you take this OA for?</legend>
+                    {roles.map(role => <label key={role.key}>
+                        <input type="checkbox" disabled={mine?.contributedKeys?.includes(role.key)} checked={draft.includes(role.key)} onChange={event =>
+                            setDraft(event.target.checked ? [...draft, role.key] : draft.filter(key => key !== role.key))} />
+                        {role.name}
+                    </label>)}
+                </fieldset>
+                {mine?.contributor && <small>Roles from your published experiences are included automatically.</small>}
+                <small>Your name and roles will be visible to other students.</small>
                 <div className="oa-actions">
-                    <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={save}>
-                        {onLink ? 'Confirm & link' : 'Save participation'}
+                    <button type="button" className="btn btn-primary btn-sm" disabled={busy || !draft.length} onClick={save}>
+                        {onLink ? 'Confirm & link' : 'Confirm roles'}
                     </button>
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
                 </div>
             </div> : <div className="oa-actions">
-                {mine && onLink && <button type="button" className="btn btn-primary btn-sm" onClick={onLink}>Link this OA</button>}
+                {mine?.roleKeys?.length > 0 && onLink && <button type="button" className="btn btn-primary btn-sm" onClick={onLink}>Link this OA</button>}
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
-                    setDraft(Object.fromEntries((mine?.results || []).map(r => [r.key, r.outcome])));
+                    setDraft(mine?.roleKeys ?? []);
                     setEditing(true);
-                }}>{mine ? 'Edit my results' : 'I had the same OA'}</button>
-                {mine?.confirmed && !mine.contributor && <button type="button" disabled={busy} className="btn btn-ghost btn-sm"
+                }}>{mine ? 'Edit my roles' : 'I had the same OA'}</button>
+                {mine?.confirmed && <button type="button" disabled={busy} className="btn btn-ghost btn-sm"
                     onClick={() => run(() => assessmentAPI.withdraw(id))}>Remove confirmation</button>}
             </div>}
         {error}
@@ -193,7 +194,7 @@ export function SharedOA({ id, onLink, student, readOnly = false }) {
         </label>}
         {!visible.length && <p>No experiences shared yet.</p>}
         {same && visible.length > 0 && <header><p>{info[0]}</p></header>}
-        {!readOnly && <Participation id={id} roles={placement.roles} {...{ participants, onLink, student }} />}
+        {!readOnly && roles.length > 0 && <Participation key={id} id={id} roles={roles} {...{ participants, onLink, student }} />}
         {!readOnly && !onLink && <AddExperience year={assessment.year} id={id} company={data.company} placement={placement} />}
         {visible.map((item, index) => <section key={item._id} className="oa-item" id={'item-' + item._id}>
             <Author person={item.author} />

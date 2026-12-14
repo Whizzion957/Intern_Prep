@@ -139,11 +139,14 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     const add = () => request(path + '/items', null, other.token, { body: 'Second problem',
         roles: [{ key: 'custom:dev', name: 'Developer' }], month: 11, year: 2026, duration: 95 });
     assert.deepEqual((await Promise.all([add(), add()])).sort(), [201, 409]);
-    await request(path + '/participation', 204, other.token, { results: [] }, 'PUT');
+    await request(path + '/participation', 204, other.token, { roleKeys: [key, 'custom:dev'] }, 'PUT');
     const details = await request(path, 200, token);
     assert.equal(details.assessment.items[1].author._id, other.user._id);
     assert.equal(details.participants.length, 2);
     assert.equal(details.placement.roles.length, 2);
+    const confirmed = details.participants.find(person => person.confirmed);
+    assert.deepEqual(confirmed.roleKeys, [key, 'custom:dev']);
+    assert.ok(!('results' in confirmed));
     assert.equal(details.assessment.items[1].duration, 95);
     assert.equal(details.assessment.items[0].duration, 100);
     assert.equal(details.assessment.items[0].month, 11);
@@ -239,6 +242,19 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     assert.equal((await migrate(questions)).backfills, 1);
     assert.equal((await migrate(questions, true)).obsolete.length, 1);
     assert.equal((await migrate(questions, true)).backfills, 0);
+    const cleanup = require('./assessmentRoles');
+    const db = mongoose.connection.db;
+    await questions.updateOne({ 'assessment.label': 'A' }, {
+        $push: { 'placement.roles': { key: 'unknown', name: 'Role unknown' } },
+    });
+    const participation = db.collection('assessmentparticipations');
+    await participation.updateOne({}, { $unset: { roleKeys: 1 },
+        $set: { results: [{ key, outcome: 'Selected' }, { key: 'custom:dev', outcome: 'Not selected' }] } });
+    assert.equal((await cleanup(db)).cardsChanged, 1);
+    assert.equal((await cleanup(db, true)).confirmationsUpdated, 1);
+    assert.equal((await cleanup(db)).cardsChanged, 0);
+    assert.equal((await participation.findOne()).results, undefined);
+    assert.deepEqual((await participation.findOne()).roleKeys, [key, 'custom:dev']);
     const next = { company: company.id, season: 2026, roles, month: 1, year: 2027, body: 'January experience' };
     await request(path + '/items', 400, other.token, next);
     const january = await request('/assessments', 201, other.token, next);
@@ -255,6 +271,14 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     await request(januaryPath + '/items/' + republished._id, 204, token, undefined, 'DELETE');
     await request(first, 204, token, undefined, 'DELETE');
     assert.equal((await list('type=oa&view=preview')).questions[0].previewText, 'Second problem');
+    const reduced = await request(path, 200, token);
+    assert.deepEqual(reduced.placement.roles.map(role => role.key), ['custom:dev']);
+    assert.deepEqual(reduced.participants.find(p => p.confirmed).roleKeys, ['custom:dev']);
+    await request(path + '/participation', 400, other.token, { roleKeys: [key] }, 'PUT');
     await request(item, 204, token, undefined, 'DELETE');
+    const empty = await questions.findOne({ _id: new mongoose.Types.ObjectId(set._id) });
+    assert.deepEqual(empty.placement.roles, []);
+    assert.deepEqual(empty.assessment.legacyRoleKeys, []);
+    assert.equal((await request(path, 200, token)).participants.length, 0);
     assert.equal((await request(path, 200, token)).solutions.length, 0);
 });

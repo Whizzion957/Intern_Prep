@@ -78,7 +78,7 @@ test('creating a shared set validates roles and assigns the signed-in author', a
     assert.equal(inserted.placement.rounds[0].question, undefined);
 });
 
-test('confirmation is scoped to a single student and OA with optional per-role results', async t => {
+test('confirmation is scoped to a single student and OA and requires active roles', async t => {
     fixture(t);
     const writes = [];
     t.mock.method(Participation.collection, 'updateOne', async (filter, update, opts) => {
@@ -86,18 +86,16 @@ test('confirmation is scoped to a single student and OA with optional per-role r
         return { acknowledged: true, modifiedCount: 1 };
     });
     const path = route + '/participation';
-    for (const results of [[{ key: 'invalid', outcome: 'Selected' }], [{ key, outcome: 'other' }]]) {
-        assert.equal((await send(path, 'PUT', { results })).status, 400);
+    for (const roleKeys of [[], ['invalid'], [key, key], undefined]) {
+        assert.equal((await send(path, 'PUT', { roleKeys })).status, 400);
     }
-    for (const results of [[], [{ key, outcome: 'Selected' }], []]) {
-        assert.equal((await send(path, 'PUT', { results, student: users.author })).status, 204);
-    }
-    assert.equal(writes.length, 3);
+    assert.equal((await send(path, 'PUT', { roleKeys: [key], student: users.author })).status, 204);
+    assert.equal(writes.length, 1);
     for (const { filter, opts } of writes) {
         assert.ok(filter.student.equals(users.student) && filter.assessment.equals(set._id));
         assert.equal(opts.upsert, true);
     }
-    assert.equal(writes[2].update.$set.results.length, 0);
+    assert.deepEqual(writes[0].update.$set.roleKeys, [key]);
     assert.ok(Participation.schema.indexes().some(([keys, opts]) => keys.student && keys.assessment && opts.unique));
 });
 

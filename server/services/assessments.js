@@ -1,5 +1,4 @@
 const Question = require('../models/Question');
-const { outcomes } = require('../models/Assessment');
 const { createHash } = require('node:crypto');
 
 function contribution(value, author) {
@@ -10,15 +9,21 @@ function contribution(value, author) {
     return { body, author, digest: createHash('sha256').update(body).digest('hex') };
 }
 
-function validateResults(results, roles) {
-    if (!Array.isArray(results) || results.length > roles.length) return null;
-    const keys = new Set();
-    for (const entry of results) {
-        if (!entry || !roles.some(role => role.key === entry.key) ||
-            keys.has(entry.key) || !outcomes.includes(entry.outcome)) return null;
-        keys.add(entry.key);
-    }
-    return results.map(({ key, outcome }) => ({ key, outcome }));
+// Old contributions inherited the roles on the original OA round.
+function experienceRoles(card, items = card.assessment.items) {
+    const fallback = card.assessment.legacyRoleKeys ?? card.placement.rounds[0].roleKeys;
+    const used = new Set(items.flatMap(item => item.roleKeys ?? fallback));
+    const roles = card.placement.roles.filter(role => used.has(role.key));
+    return {
+        'placement.roles': roles,
+        'placement.rounds.0.roleKeys': roles.map(role => role.key),
+        'assessment.legacyRoleKeys': items.some(item => !item.roleKeys) ? fallback.filter(key => used.has(key)) : [],
+    };
+}
+
+function confirmationKeys(entry, allowed) {
+    const keys = entry.roleKeys ?? entry.results?.map(result => result.key) ?? [];
+    return [...new Set(keys.filter(key => allowed.includes(key)))];
 }
 
 async function validateLinks(fields, company, previous) {
@@ -63,4 +68,4 @@ function ownedSubmissions(questions, userId) {
     }).sort((a, b) => b.createdAt - a.createdAt);
 }
 
-module.exports = { contribution, validateResults, validateLinks, ownedFilter, ownedSubmissions };
+module.exports = { contribution, experienceRoles, confirmationKeys, validateLinks, ownedFilter, ownedSubmissions };

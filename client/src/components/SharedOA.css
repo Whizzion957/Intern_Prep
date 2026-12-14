@@ -59,3 +59,13 @@
 .oa-editor { padding: .6rem 0; }
 .oa-editor p, .oa-editor label { font-size: .875rem; }
 .oa-editor .form-select { margin-top: .35rem; }
+
+.oa-confirm-roles { border: 0; margin: 0; padding: 0; min-width: 0; }
+.oa-confirm-roles legend { font-weight: 600; margin-bottom: .4rem; }
+.oa-editor .oa-confirm-roles label {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .4rem 0;
+    cursor: pointer;
+}
