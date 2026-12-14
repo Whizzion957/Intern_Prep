@@ -1,28 +1,17 @@
 import { hasType } from '../utils/experience';
-import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth } from '../context';
 import Link from '../components/TrackLink';
-import { QuestionCard } from '../components';
+import QuestionCard from '../components/QuestionCard';
 import { questionAPI } from '../services/api';
 import './MySubmissions.css';
 
 const MySubmissions = () => {
-    const [questions, setQuestions] = useState([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        loadMySubmissions();
-    }, []);
-
-    const loadMySubmissions = async () => {
-        try {
-            const { data } = await questionAPI.getMySubmissions();
-            setQuestions(data);
-        } catch (error) {
-            console.error('Failed to load submissions:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const { user } = useAuth();
+    const { data: questions = [], isPending: loading } = useQuery({
+        queryKey: ['submissions', user._id],
+        queryFn: async () => (await questionAPI.getMySubmissions()).data,
+    });
 
     if (loading) {
         return (

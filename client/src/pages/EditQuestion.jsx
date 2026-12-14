@@ -1,9 +1,11 @@
+import { syntax } from '../utils/questionCode';
 import PlacementExperience from '../components/PlacementExperience';
 import { questionPreviewText } from '../utils/sanitize';
 import QuestionComposer from '../components/QuestionComposer';
 import { useState, useEffect } from 'react';
 import { Navigate, useParams, useNavigate, useLocation } from 'react-router-dom';
-import { CompanySearch, RichTextEditor } from '../components';
+import CompanySearch from '../components/CompanySearch';
+import RichTextEditor from '../components/RichTextEditor';
 import Link from '../components/TrackLink';
 import { questionAPI } from '../services/api';
 import { getTrack, TRACKS, withTrack } from '../utils/tracks';
@@ -300,7 +302,7 @@ const EditQuestion = () => {
                         <div className="form-group">
                             <label className="form-label">Question/Problem Statement *</label>
                             <RichTextEditor
-                                questionCode
+                                syntax={syntax}
                                 value={formData.question}
                                 onChange={(value) => setFormData((prev) => ({ ...prev, question: value }))}
                                 placeholder="Describe the question or problem you were asked..."
@@ -311,7 +313,7 @@ const EditQuestion = () => {
                         <div className="form-group">
                             <label className="form-label">Suggestions (Optional)</label>
                             <RichTextEditor
-                                questionCode
+                                syntax={syntax}
                                 value={formData.suggestions}
                                 onChange={(value) => setFormData((prev) => ({ ...prev, suggestions: value }))}
                                 placeholder="Any tips, approach you used, or advice..."

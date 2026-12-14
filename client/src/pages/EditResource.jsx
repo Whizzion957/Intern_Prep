@@ -1,7 +1,8 @@
+import { queryClient } from '../services/cache';
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getTrack, withTrack } from '../utils/tracks';
-import { RichTextEditor } from '../components';
+import RichTextEditor from '../components/RichTextEditor';
 import { resourceAPI } from '../services/api';
 import './AddResource.css'; // Reusing AddResource styles
 
@@ -25,7 +26,10 @@ const EditResource = () => {
             try {
                 const [resourceRes, categoriesRes] = await Promise.all([
                     resourceAPI.getById(id),
-                    resourceAPI.getCategories()
+                    queryClient.fetchQuery({
+                        queryKey: ['resources', 'categories'],
+                        queryFn: async () => (await resourceAPI.getCategories()).data,
+                    })
                 ]);
                 
                 const resource = resourceRes.data;
@@ -34,7 +38,7 @@ const EditResource = () => {
                     category: resource.category,
                     content: resource.content,
                 });
-                setCategories(categoriesRes.data);
+                setCategories(categoriesRes);
             } catch (err) {
                 setError(err.response?.data?.message || 'Failed to load resource');
             } finally {

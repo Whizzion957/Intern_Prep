@@ -162,6 +162,16 @@ Sign-in matches the existing account using the institute email and Channel-i enr
 - `POST /api/admin/questions` - Add question for any user
 - `GET /api/admin/stats` - Dashboard stats
 
+## Performance checks
+
+From server, run `npm run benchmark:questions` on Node 22. This uses a disposable MongoDB instance with 1,500 synthetic questions and 100 employers. It compares full and compact listings for ordinary browsing and search. The table reports handler latency after warm-up and response sizes before and after compression. These timings exclude network latency, authentication and serverless startup.
+
+Dashboard and listing requests use `GET /api/questions?view=preview`. The compact response replaces question HTML and suggestions with plain text in `previewText`. Omit the parameter to keep the original response. Existing questions work immediately. New and edited questions save preview text automatically.
+
+To precompute old previews, run `npm run preview:backfill` from server to inspect the count using the configured database. After testing on staging and verifying a backup, `npm run preview:backfill -- --apply` fills missing previews only. Reruns skip completed rows. The operation preserves source content and timestamps. Deploy the backend before applying the backfill.
+
+For a browser comparison, build the client in production mode and measure a fresh login and dashboard with the Network panel. Include the route chunks loaded before the dashboard renders. Then switch tracks twice and return to the same filter and page. Fresh results should be reused. Check account changes and edits with the cache enabled. Compare cold and warm function latency separately before moving the API or database.
+
 ## Deployment
 
 Use the repository root for Vercel. The root vercel.json routes the frontend and API on the same origin.

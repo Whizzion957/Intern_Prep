@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { roleNames, roundSummary } from '../utils/experience';
 import { seasonLabel } from '../utils/placements';
 import Link from './TrackLink';
@@ -61,7 +62,7 @@ const QuestionCard = ({ question, onDelete, showActions = true, isVisited = fals
 
             <Link to={`/questions/${question._id}${question.itemId ? "#item-" + question.itemId : ""}`} className="question-card-content">
                 {placement && <span className="experience-summary" title={roleNames(placement.roles)}>{roleNames(placement.roles)}</span>}
-                <QuestionPreview html={question.question || placement?.rounds.find(round => round.question)?.question} />
+                <QuestionPreview preview={question.previewText} html={question.question || placement?.rounds.find(round => round.question)?.question} />
             </Link>
 
             <div className="question-card-footer">
@@ -106,4 +107,4 @@ const QuestionCard = ({ question, onDelete, showActions = true, isVisited = fals
     );
 };
 
-export default QuestionCard;
+export default memo(QuestionCard);

@@ -1,3 +1,4 @@
+import { invalidateWrite } from './cache';
 import axios from 'axios';
 import { getLoginPath } from '../utils/loginReturn';
 
@@ -24,7 +25,10 @@ api.interceptors.request.use((config) => {
 
 // Handle auth errors
 api.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        invalidateWrite(response.config);
+        return response;
+    },
     (error) => {
         const authRequest = ['/auth/google', '/auth/me', '/auth/logout'].includes(error.config?.url);
 
@@ -109,13 +113,13 @@ export const assessmentAPI = {
 export const questionAPI = {
     placementFilters: (params, signal) => api.get('/questions/placement-filters', { params, signal }),
     getAll: (params, signal) => api.get('/questions', { params, signal }),
-    getById: (id) => api.get(`/questions/${id}`),
+    getById: (id, signal) => api.get(`/questions/${id}`, { signal }),
     create: (data) => api.post('/questions', data),
     update: (id, data) => api.put(`/questions/${id}`, data),
     delete: (id) => api.delete(`/questions/${id}`),
     // Visit tracking
     markVisited: (id) => api.post(`/questions/${id}/visit`),
-    getVisited: () => api.get('/questions/user/visited'),
+    getVisited: signal => api.get('/questions/user/visited', { signal }),
     // My submissions
     getMySubmissions: () => api.get('/questions/user/my-submissions'),
     getMySubmissionsCount: (params, signal) => api.get('/questions/user/my-submissions-count', { params, signal }),
@@ -128,9 +132,9 @@ export const questionAPI = {
 
 // Resource API
 export const resourceAPI = {
-    getAll: (params) => api.get('/resources', { params }),
+    getAll: (params, signal) => api.get('/resources', { params, signal }),
     getCategories: () => api.get('/resources/categories'),
-    getById: (id) => api.get(`/resources/${id}`),
+    getById: (id, signal) => api.get(`/resources/${id}`, { signal }),
     create: (data) => api.post('/resources', data),
     update: (id, data) => api.put(`/resources/${id}`, data),
     delete: (id) => api.delete(`/resources/${id}`),
@@ -138,7 +142,7 @@ export const resourceAPI = {
 
 // Admin API
 export const adminAPI = {
-    getUsers: (params) => api.get('/admin/users', { params }),
+    getUsers: (params, signal) => api.get('/admin/users', { params, signal }),
     updateUserRole: (id, role) => api.put(`/admin/users/${id}/role`, { role }),
     updateUserEnrollment: (id, enrollmentNumber) => api.put(`/admin/users/${id}/enrollment`, { enrollmentNumber }),
     addQuestionForUser: (data) => api.post('/admin/questions', data),
@@ -149,7 +153,7 @@ export const adminAPI = {
 
 // Activity Logs API
 export const logsAPI = {
-    getLogs: (params) => api.get('/logs', { params }),
+    getLogs: (params, signal) => api.get('/logs', { params, signal }),
     getLogStats: () => api.get('/logs/stats'),
     getActions: () => api.get('/logs/actions'),
     getLog: (id) => api.get(`/logs/${id}`),

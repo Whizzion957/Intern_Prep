@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { compact, seasonLabel } from '../utils/placements';
 import { catalogueSections, programmePatterns, placementSorts, internSorts } from '../utils/catalogue';
 import { companyAPI } from '../services/api';
@@ -10,7 +10,6 @@ import './Companies.css';
 const logoTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
 
 function AddCompanyDialog({ initialName, onClose, categories, track }) {
-    const queryClient = useQueryClient();
     const dialog = useRef(null);
     const navigate = useNavigate();
     const [name, setName] = useState(initialName);
@@ -41,7 +40,6 @@ function AddCompanyDialog({ initialName, onClose, categories, track }) {
         setError('');
         try {
             const { data } = await companyAPI.create(body);
-            queryClient.invalidateQueries({ queryKey: ['company-catalogue'] });
             navigate(withTrack(`/companies/${data._id}`, track));
         } catch (err) {
             setExisting(err.response?.data?.company || null);
@@ -117,7 +115,7 @@ function CompanyCard({ item, track, season, sort, rank }) {
     return (
         <Link className="catalogue-card" to={withTrack('/companies/' + item._id + suffix, track)}>
             <span className="catalogue-logo">
-                {logo && !failed ? <img src={logo} alt="" loading="lazy" onError={() => setFailed(true)} /> : name.slice(0, 2).toUpperCase()}
+                {logo && !failed ? <img src={logo} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> : name.slice(0, 2).toUpperCase()}
             </span>
             <span className="catalogue-info">
                 <strong>{rank && <small>#{rank} </small>}{name}</strong>
@@ -149,9 +147,17 @@ function Catalogue({ data, track, params, change, reset }) {
     const paid = params.get('paid') === '1';
     const search = params.get('search') || '';
     const overall = params.get('view') === 'overall';
-    const { results, unlisted } = catalogueSections(companies, {
+    const { results, unlisted } = useMemo(() => catalogueSections(companies, {
         placement, season, sort, programme, branch, category, roleCategory, paid, search,
-    });
+    }), [companies, placement, season, sort, programme, branch, category, roleCategory, paid, search]);
+    const grouped = useMemo(() => {
+        const byCategory = new Map();
+        for (const item of results) {
+            if (!byCategory.has(item.category)) byCategory.set(item.category, []);
+            byCategory.get(item.category).push(item);
+        }
+        return byCategory;
+    }, [results]);
     const groups = overall ? ['Overall ranking'] : companyCategories;
     const metric = ['name', 'hires'].includes(sort) ? Object.values(sorts)[0] : sorts[sort];
     const select = (key, title, value, options, placeholder) => (
@@ -196,7 +202,7 @@ function Catalogue({ data, track, params, change, reset }) {
         </div>
         {!results.length && !unlisted.length && <p>No matching companies. Try clearing a filter.</p>}
         {groups.map((group, index) => {
-            const items = overall ? results : results.filter(item => item.category === group);
+            const items = overall ? results : (grouped.get(group) || []);
             if (!items.length) return null;
             return (
                 <details key={group} open className="catalogue-group" style={{ '--accent': ['#8878ee', '#12a68a', '#448ee8', '#da8242'][index % 4] }}>
@@ -235,7 +241,6 @@ export default function Companies() {
     const { data, isError, refetch } = useQuery({
         queryKey: ['company-catalogue'],
         queryFn: async ({ signal }) => (await companyAPI.getCatalogue(signal)).data,
-        staleTime: 60000,
     });
     const change = (key, value) => {
         const next = new URLSearchParams(params);

@@ -4,7 +4,8 @@ import { questionPreviewText } from '../utils/sanitize';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context';
-import { CompanySearch, AccessControlPanel } from '../components';
+import CompanySearch from '../components/CompanySearch';
+import AccessControlPanel from '../components/AccessControlPanel';
 import QuestionDestination from '../components/QuestionDestination';
 import { adminAPI } from '../services/api';
 import { getRememberedTrack, getTrack, TRACKS } from '../utils/tracks';
@@ -67,31 +68,44 @@ const AdminPanel = () => {
     };
 
     // One page of users at a time; page 1 replaces the list, later pages append
+    const userRequest = useRef(null);
     const loadUsers = useCallback(async (page, { append = false } = {}) => {
-        append ? setLoadingMore(true) : setSearchLoading(true);
+        userRequest.current?.abort();
+        const controller = new AbortController();
+        userRequest.current = controller;
+        setLoadingMore(append);
+        setSearchLoading(!append);
         try {
             const { data } = await adminAPI.getUsers({
                 page,
                 limit: USERS_PER_PAGE,
                 ...(searchUser.trim() && { search: searchUser.trim() }),
                 ...(reviewOnly && { needsReview: true }),
-            });
+            }, controller.signal);
+            if (controller.signal.aborted) return;
             pageRef.current = page;
             setUsers((current) => (append ? [...current, ...data.users] : data.users));
             setHasMore(data.pagination.hasMore);
             setReviewCount(data.reviewCount);
         } catch (error) {
-            console.error('Failed to load users:', error);
+            if (!controller.signal.aborted) console.error('Failed to load users:', error);
         } finally {
-            append ? setLoadingMore(false) : setSearchLoading(false);
+            if (!controller.signal.aborted) {
+                setLoadingMore(false);
+                setSearchLoading(false);
+            }
         }
     }, [searchUser, reviewOnly]);
 
     // Reload from page 1 when the search text or the review filter changes
     useEffect(() => {
-        const timer = setTimeout(() => loadUsers(1), 300);
-        return () => clearTimeout(timer);
-    }, [loadUsers]);
+        if (!isSuperAdmin) return;
+        const timer = setTimeout(() => loadUsers(1), searchUser ? 300 : 0);
+        return () => {
+            clearTimeout(timer);
+            userRequest.current?.abort();
+        };
+    }, [loadUsers, searchUser, isSuperAdmin]);
 
     // Load the next page when the bottom of the table comes into view
     useEffect(() => {

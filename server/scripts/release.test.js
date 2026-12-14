@@ -66,6 +66,11 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
     }
     const login = (fields, status = 200) => request('/auth/google', status, null, { credential: JSON.stringify(fields) });
     await request('/health', 200);
+    const stats = await fetch(url + '/public/stats');
+    assert.match(stats.headers.get('vercel-cdn-cache-control'), /^public, max-age=\d+$/);
+    const session = await fetch(url + '/auth/me');
+    assert.equal(session.status, 401);
+    assert.equal(session.headers.has('vercel-cdn-cache-control'), false);
     await request('/backup/monthly', 401, 'undefined');
     await request('/backup/daily', 401, 'undefined', {});
     await request('/questions', 413, null, { data: 'x'.repeat(4 * 1024 * 1024) });
@@ -118,6 +123,9 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
         company: company.id, season: 2026, roles, label: 'Set A', body: '<p>First problem</p>',
     });
     const path = '/assessments/' + set._id;
+    await request('/questions/' + set._id + '/visit', 200, token, {});
+    assert.deepEqual(await request('/questions/user/visited', 200, token), [set._id]);
+    assert.deepEqual(await request('/questions/user/visited', 200, other.token), []);
     const add = () => request(path + '/items', null, other.token, { body: 'Second problem' });
     assert.deepEqual((await Promise.all([add(), add()])).sort(), [201, 409]);
     await request(path + '/participation', 204, other.token, { results: [] }, 'PUT');
@@ -134,6 +142,33 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
             { stage: 'Interview', type: 'interview', roleKeys: [key], question: 'Interview problem' },
         ] },
     });
+    const list = params => request('/questions?track=placement&' + params, 200, token);
+    const all = await list('sortBy=company');
+    assert.equal(all.pagination.total, 2);
+    assert.equal(all.questions.find(q => q.assessment).question, '<p>First problem</p>');
+    const compact = await list('view=preview&search=Fixture');
+    assert.equal(compact.pagination.total, 2);
+    assert.ok(compact.questions.every(q => !('question' in q) && !('suggestions' in q)));
+    assert.equal(compact.questions.find(q => !q.assessment).previewText, 'Interview problem');
+    const first = path + '/items/' + details.assessment.items[0]._id;
+    await request(first, 204, token, { body: '<p>New &amp; updated</p>' }, 'PATCH');
+    const updated = await list('view=preview&search=updated');
+    assert.equal(updated.questions[0].previewText, 'New & updated');
+    assert.equal((await list('search=Student&limit=1')).pagination.total, 2);
+    assert.equal((await list('search=23000001&limit=1&page=2')).questions.length, 1);
+    assert.equal((await list('role=Analyst&type=interview')).pagination.total, 1);
+    assert.equal((await list('role=Analyst&type=oa')).pagination.total, 1);
+    assert.equal((await list('search=no-match')).pagination.total, 0);
+    const questions = mongoose.connection.db.collection('questions');
+    await questions.updateMany({}, { $unset: { previewText: 1 } });
+    const legacy = await list('view=preview');
+    assert.equal(legacy.questions.find(q => q.assessment).previewText, 'New & updated');
+    assert.equal(legacy.questions.find(q => !q.assessment).previewText, 'Interview problem');
+    const backfill = require('./backfillPreviews');
+    assert.deepEqual(await backfill(), { scanned: 2, updated: 0 });
+    assert.deepEqual(await backfill(true), { scanned: 2, updated: 2 });
+    assert.deepEqual(await backfill(true), { scanned: 0, updated: 0 });
+    assert.deepEqual(await list('view=preview'), legacy);
     await request('/reports', 201, other.token, { title: 'Sample bug', description: 'Check this page',
         type: 'Website bug', path: '/companies', requestId: 'a'.repeat(32) });
 

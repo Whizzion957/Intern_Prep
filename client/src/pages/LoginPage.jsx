@@ -1,17 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context';
-import { GoogleSignInButton } from '../components';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 import { publicAPI } from '../services/api';
 import './LoginPage.css';
 
 const LoginPage = () => {
     const { loginWithGoogle, error } = useAuth();
-    const [stats, setStats] = useState(null);
-
-    // Real totals, so the page says what's actually inside (counts need no login)
-    useEffect(() => {
-        publicAPI.getStats().then(({ data }) => setStats(data)).catch(() => { });
-    }, []);
+    const { data: stats } = useQuery({
+        queryKey: ['public-stats'],
+        queryFn: async () => (await publicAPI.getStats()).data,
+        retry: false,
+    });
 
     return (
         <div className="login-page">

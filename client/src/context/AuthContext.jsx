@@ -1,3 +1,4 @@
+import { queryClient } from '../services/cache';
 import { useState, useEffect } from 'react';
 import { authAPI } from '../services/api';
 
@@ -33,11 +34,23 @@ export const AuthProvider = ({ children }) => {
         return () => controller.abort();
     }, []);
 
+    useEffect(() => {
+        const onStorage = event => {
+            if (event.storageArea === localStorage && (event.key === 'token' || event.key === null)) {
+                queryClient.clear();
+                window.location.reload();
+            }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+    }, []);
+
     // Called with the ID token from the "Sign in with Google" button
     const loginWithGoogle = async (credential) => {
         setError(null);
         try {
             const { data } = await authAPI.googleLogin(credential);
+            queryClient.clear();
             localStorage.setItem('token', data.token);
             setUser(data.user);
         } catch (err) {
@@ -60,6 +73,7 @@ export const AuthProvider = ({ children }) => {
             }
         }
         localStorage.removeItem('token');
+        queryClient.clear();
         setUser(null);
         return true;
     };

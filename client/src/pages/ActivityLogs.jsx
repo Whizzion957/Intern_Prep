@@ -1,3 +1,4 @@
+import { useSearchDelay } from '../utils/useSearchDelay';
 import { useState, useEffect, useCallback } from 'react';
 import { logsAPI } from '../services/api';
 import './ActivityLogs.css';
@@ -42,7 +43,8 @@ const ActivityLogs = () => {
     }, []);
 
     // Fetch logs
-    const fetchLogs = useCallback(async () => {
+    const search = useSearchDelay(filters.search);
+    const fetchLogs = useCallback(async signal => {
         try {
             setLoading(true);
             const params = {
@@ -56,7 +58,9 @@ const ActivityLogs = () => {
                 if (!params[key]) delete params[key];
             });
 
-            const { data } = await logsAPI.getLogs(params);
+            const { data } = await logsAPI.getLogs(params, signal);
+            if (signal.aborted) return;
+            setError(null);
             setLogs(data.logs);
             setPagination(prev => ({
                 ...prev,
@@ -64,15 +68,18 @@ const ActivityLogs = () => {
                 pages: data.pagination.pages,
             }));
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to fetch logs');
+            if (!signal.aborted) setError(err.response?.data?.message || 'Failed to fetch logs');
         } finally {
-            setLoading(false);
+            if (!signal.aborted) setLoading(false);
         }
     }, [pagination.page, pagination.limit, filters]);
 
     useEffect(() => {
-        fetchLogs();
-    }, [fetchLogs]);
+        if (filters.search !== search) return;
+        const controller = new AbortController();
+        fetchLogs(controller.signal);
+        return () => controller.abort();
+    }, [fetchLogs, filters.search, search]);
 
     const handleFilterChange = (key, value) => {
         setFilters(prev => ({ ...prev, [key]: value }));

@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { companyAPI } from '../services/api';
 
 const types = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
 
 export default function CompanyLogo({ company, initials, canEdit, onSave }) {
     const input = useRef(null);
-    const queryClient = useQueryClient();
     const [draft, setDraft] = useState(null);
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
@@ -38,9 +36,6 @@ export default function CompanyLogo({ company, initials, canEdit, onSave }) {
             const { data } = await companyAPI.updateLogo(company._id, body);
             onSave(data.logo);
             setDraft(null);
-            for (const key of ['company-catalogue', 'questions', 'dashboard-question-summary', 'question-filter-company']) {
-                queryClient.invalidateQueries({ queryKey: [key] });
-            }
         } catch (err) {
             setError(err.response?.data?.message || 'Could not save the logo. Please try again.');
         } finally {

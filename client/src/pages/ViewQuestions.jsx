@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useSearchDelay } from '../utils/useSearchDelay';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context';
-import { QuestionCard } from '../components';
+import QuestionCard from '../components/QuestionCard';
 import { questionAPI, companyAPI } from '../services/api';
 import { seasonLabel } from '../utils/placements';
 import { getTrack } from '../utils/tracks';
@@ -13,7 +14,6 @@ const ViewQuestions = () => {
     const track = getTrack(useLocation());
     const heading = track === 'internship' ? 'Internship questions' : track === 'placement' ? 'Placement questions' : 'All questions';
     const [searchParams, setSearchParams] = useSearchParams();
-    const queryClient = useQueryClient();
     const page = Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1);
     const filters = {
         search: searchParams.get('search') || '',
@@ -40,22 +40,24 @@ const ViewQuestions = () => {
     const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
     const [companySelection, setCompanySelection] = useState(null);
 
+    const search = useSearchDelay(filters.search);
     const { data, isPending: loading, isError } = useQuery({
         queryKey: ['questions', user._id, track, filters, page],
+        enabled: search === filters.search,
         queryFn: async ({ signal }) => {
             const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
             if (track) params.track = track;
-            return (await questionAPI.getAll({ ...params, page, limit: 12 }, signal)).data;
+            return (await questionAPI.getAll({ ...params, page, limit: 12, view: 'preview' }, signal)).data;
         },
     });
     const { data: visitedQuestions = [] } = useQuery({
         queryKey: ['visited-questions', user._id],
-        queryFn: async () => (await questionAPI.getVisited()).data,
-        staleTime: 0,
+        queryFn: async ({ signal }) => (await questionAPI.getVisited(signal)).data,
     });
+    const visited = useMemo(() => new Set(visitedQuestions), [visitedQuestions]);
     const cachedCompany = companySelection?._id === filters.company ? companySelection : null;
     const { data: linkedCompany } = useQuery({
-        queryKey: ['question-filter-company', user._id, filters.company],
+        queryKey: ['company', filters.company],
         queryFn: async ({ signal }) => (await companyAPI.getById(filters.company, signal)).data,
         enabled: Boolean(filters.company && !cachedCompany),
     });
@@ -86,7 +88,7 @@ const ViewQuestions = () => {
             } finally {
                 if (!controller.signal.aborted) setCompanySearchLoading(false);
             }
-        }, 200);
+        }, 300);
 
         return () => {
             clearTimeout(timer);
@@ -124,18 +126,16 @@ const ViewQuestions = () => {
         setSearchParams(params);
     };
 
-    const handleDelete = async (question) => {
+    const handleDelete = useCallback(async (question) => {
         if (!window.confirm('Are you sure you want to delete this question?')) return;
 
         try {
             await questionAPI.delete(question._id);
-            await queryClient.invalidateQueries({ queryKey: ['questions'] });
-            queryClient.invalidateQueries({ queryKey: ['placement-filters'] });
         } catch (error) {
             console.error('Failed to delete:', error);
             alert('Failed to delete question');
         }
-    };
+    }, []);
 
     const getInitials = (name) => {
         if (!name) return '?';
@@ -363,7 +363,7 @@ const ViewQuestions = () => {
                                 question={question}
                                 showActions={!!user}
                                 onDelete={handleDelete}
-                                isVisited={visitedQuestions.includes(question._id)}
+                                isVisited={visited.has(question._id)}
                             />
                         ))}
                     </div>

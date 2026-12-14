@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import ReportButton from '../components/ReportButton';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -13,9 +14,12 @@ const QuestionDetail = () => {
     const navigate = useNavigate();
     const activeTrack = getTrack(useLocation());
     const { user, isAdmin } = useAuth();
-    const [question, setQuestion] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
+    const client = useQueryClient();
+    const { data: question, isPending: loading, isError: error } = useQuery({
+        queryKey: ['question', user._id, id],
+        queryFn: async ({ signal }) => (await questionAPI.getById(id, signal)).data,
+        retry: false,
+    });
 
     // Transfer ownership modal state
     const [showTransferModal, setShowTransferModal] = useState(false);
@@ -26,28 +30,16 @@ const QuestionDetail = () => {
     const [transferring, setTransferring] = useState(false);
     const [transferError, setTransferError] = useState('');
 
+    const loaded = question?._id === id;
     useEffect(() => {
-        const loadQuestion = async () => {
-            try {
-                const { data } = await questionAPI.getById(id);
-                setQuestion(data);
-            } catch {
-                setError('Question not found');
-            } finally {
-                setLoading(false);
-            }
-        };
-        loadQuestion();
-    }, [id]);
-
-    // Mark question as visited when loaded
-    useEffect(() => {
-        if (question && user) {
-            questionAPI.markVisited(id).catch(() => {
-                // Silently ignore errors - visit tracking is not critical
-            });
-        }
-    }, [question, user, id]);
+        if (!loaded) return;
+        const key = ['visited-questions', user._id];
+        questionAPI.markVisited(id).then(async () => {
+            if (!client.getQueryData(key)) return;
+            await client.cancelQueries({ queryKey: key });
+            client.setQueryData(key, ids => !ids || ids.includes(id) ? ids : [...ids, id]);
+        }).catch(() => { /* Visit tracking is optional. */ });
+    }, [loaded, id, user._id, client]);
 
     // Search users for transfer ownership
     useEffect(() => {
@@ -56,12 +48,14 @@ const QuestionDetail = () => {
             return;
         }
 
+        const controller = new AbortController();
         const delaySearch = setTimeout(async () => {
             setSearchingUsers(true);
             try {
-                const { data } = await adminAPI.getUsers({ search: newOwnerEnrollment, limit: 5 });
+                const { data } = await adminAPI.getUsers({ search: newOwnerEnrollment, limit: 5 }, controller.signal);
                 setUserSearchResults(data.users || data || []);
             } catch (err) {
+                if (controller.signal.aborted) return;
                 console.error('User search error:', err);
                 setUserSearchResults([]);
             } finally {
@@ -69,7 +63,10 @@ const QuestionDetail = () => {
             }
         }, 300);
 
-        return () => clearTimeout(delaySearch);
+        return () => {
+            controller.abort();
+            clearTimeout(delaySearch);
+        };
     }, [newOwnerEnrollment, showTransferModal]);
 
     const handleDelete = async () => {
@@ -95,8 +92,7 @@ const QuestionDetail = () => {
         setTransferError('');
 
         try {
-            const { data } = await questionAPI.transferOwnership(id, enrollmentToTransfer);
-            setQuestion(data);
+            await questionAPI.transferOwnership(id, enrollmentToTransfer);
             setShowTransferModal(false);
             setNewOwnerEnrollment('');
             setSelectedUser(null);

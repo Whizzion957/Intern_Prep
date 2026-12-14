@@ -1,7 +1,8 @@
+import { syntax } from '../utils/questionCode';
 import { AssessmentPicker } from './SharedOA';
 import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { adminAPI, companyAPI, questionAPI } from '../services/api';
 import { withTrack } from '../utils/tracks';
 import { compact, seasonLabel } from '../utils/placements';
@@ -71,7 +72,7 @@ function RoundEditor({ company, season, student, legacy, round, index, count, ro
         {shared ? <AssessmentPicker {...{ company, season, student, round, update }}
             roles={roles.filter(role => keys.includes(role.key))} /> : <>
         <span className="form-label">Questions &amp; experience</span>
-        <RichTextEditor questionCode minHeight="165px" value={round.question}
+        <RichTextEditor syntax={syntax} minHeight="165px" value={round.question}
             onChange={question => update({ question })} placeholder="What were you asked in this round?" />
         </>}
     </section>;
@@ -79,7 +80,6 @@ function RoundEditor({ company, season, student, legacy, round, index, count, ro
 
 export default function PlacementExperience({ existing, student, onPosted, active = true }) {
     const navigate = useNavigate();
-    const client = useQueryClient();
     const original = existing?.placement;
     const [company, setCompany] = useState(existing?.company || null);
     const [selectedSeason, setSeason] = useState(original?.season);
@@ -96,10 +96,9 @@ export default function PlacementExperience({ existing, student, onPosted, activ
     const [review, setReview] = useState(false);
     const [saving, setSaving] = useState(false);
     const catalogue = useQuery({
-        queryKey: ['experience-company', company?._id],
+        queryKey: ['company', company?._id],
         queryFn: async ({ signal }) => (await companyAPI.getById(company._id, signal)).data,
         enabled: Boolean(company && active),
-        staleTime: 0,
     });
     if (!active) return null;
 
@@ -192,9 +191,6 @@ export default function PlacementExperience({ existing, student, onPosted, activ
             if (student) await adminAPI.addQuestionForUser({ ...body, userId: student._id });
             else if (existing) await questionAPI.update(existing._id, body);
             else await questionAPI.create(body);
-            for (const key of ['questions', 'placement-filters', 'dashboard-question-summary', 'reports']) {
-                client.invalidateQueries({ queryKey: [key] });
-            }
             if (student) onPosted();
             else navigate(withTrack(existing ? '/questions/' + existing._id : '/questions?submitted=true', 'placement'));
         } catch (err) {
@@ -270,7 +266,7 @@ export default function PlacementExperience({ existing, student, onPosted, activ
             {linksOnly && !existing ? <p>The OA is already in the catalogue. Add another round to share a personal experience.</p> :
             <section className="form-section">
                 <h3>Suggestions &amp; tips (optional)</h3>
-                <RichTextEditor questionCode value={suggestions} onChange={setSuggestions} minHeight="110px"
+                <RichTextEditor syntax={syntax} value={suggestions} onChange={setSuggestions} minHeight="110px"
                     placeholder="Share tips for the overall process" />
             </section>}
         </QuestionComposer>

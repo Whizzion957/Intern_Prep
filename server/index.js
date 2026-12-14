@@ -23,21 +23,6 @@ const publicRoutes = require('./routes/publicRoutes');
 const app = express();
 
 if (process.env.VERCEL === '1') app.set('trust proxy', 1);
-if (process.env.NODE_ENV !== 'test') {
-    initRedis();
-    let connecting;
-    app.use('/api', async (req, res, next) => {
-        if (mongoose.connection.readyState === 1) return next();
-        try {
-            connecting ??= connectDB().finally(() => { connecting = null; });
-            await connecting;
-            next();
-        } catch {
-            res.status(503).json({ message: 'Database unavailable' });
-        }
-    });
-}
-
 // ===========================================
 // SECURITY MIDDLEWARE
 // ===========================================
@@ -125,6 +110,23 @@ app.use(['/api/auth/google', '/api/auth/channeli/start'], authLimiter);
 // ===========================================
 // ROUTES
 // ===========================================
+
+if (process.env.NODE_ENV !== 'test') {
+    initRedis();
+    let connecting;
+    app.use('/api', async (req, res, next) => {
+        // Without either credential the normal auth guard returns 401 without a database read.
+        if (req.path === '/auth/me' && !req.headers.authorization && !req.cookies?.token) return next();
+        if (mongoose.connection.readyState === 1) return next();
+        try {
+            connecting ??= connectDB().finally(() => { connecting = null; });
+            await connecting;
+            next();
+        } catch {
+            res.status(503).json({ message: 'Database unavailable' });
+        }
+    });
+}
 
 app.use('/api/auth', authRoutes);
 app.use('/api/companies', companyRoutes);

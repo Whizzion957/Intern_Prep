@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { companyAPI } from '../services/api';
 import './CompanySearch.css';
 
 const CompanySearch = ({ value, onChange, onCreateNew }) => {
-    const queryClient = useQueryClient();
     const [search, setSearch] = useState('');
     const [companies, setCompanies] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -38,17 +36,22 @@ const CompanySearch = ({ value, onChange, onCreateNew }) => {
         }
         const controller = new AbortController();
         setLoading(true);
-        companyAPI.getAll(search, 1, controller.signal)
-            .then(({ data }) => {
-                if (!controller.signal.aborted) setCompanies(data.companies || data || []);
-            })
-            .catch(error => {
-                if (!controller.signal.aborted) console.error('Search error:', error);
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoading(false);
-            });
-        return () => controller.abort();
+        const timer = setTimeout(() => {
+            companyAPI.getAll(search, 1, controller.signal)
+                .then(({ data }) => {
+                    if (!controller.signal.aborted) setCompanies(data.companies || data || []);
+                })
+                .catch(error => {
+                    if (!controller.signal.aborted) console.error('Search error:', error);
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) setLoading(false);
+                });
+        }, 300);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, [search]);
 
     const handleSelect = (company) => {
@@ -72,7 +75,6 @@ const CompanySearch = ({ value, onChange, onCreateNew }) => {
             }
 
             const { data } = await companyAPI.create(formData);
-            queryClient.invalidateQueries({ queryKey: ['company-catalogue'] });
             handleSelect(data);
             onCreateNew?.(data);
         } catch (error) {
@@ -94,7 +96,6 @@ const CompanySearch = ({ value, onChange, onCreateNew }) => {
             formData.append('logo', file);
 
             const { data } = await companyAPI.updateLogo(value._id, formData);
-            queryClient.invalidateQueries({ queryKey: ['company-catalogue'] });
             onChange(data); // Update the selected company with new logo
             setShowLogoUpload(false);
             alert('Logo uploaded successfully!');

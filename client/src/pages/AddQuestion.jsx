@@ -1,10 +1,12 @@
+import { syntax } from '../utils/questionCode';
 import PlacementExperience from '../components/PlacementExperience';
 import QuestionComposer from '../components/QuestionComposer';
 import QuestionReview from '../components/QuestionReview';
 import { questionPreviewText } from '../utils/sanitize';
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CompanySearch, RichTextEditor } from '../components';
+import CompanySearch from '../components/CompanySearch';
+import RichTextEditor from '../components/RichTextEditor';
 import QuestionDestination from '../components/QuestionDestination';
 import { questionAPI } from '../services/api';
 import { getRememberedTrack, getTrack, TRACKS, withTrack } from '../utils/tracks';
@@ -259,7 +261,7 @@ const AddQuestion = () => {
                         <div className="form-group">
                             <label className="form-label">Question/Problem Statement *</label>
                             <RichTextEditor
-                                questionCode
+                                syntax={syntax}
                                 value={formData.question}
                                 onChange={(value) => setFormData((prev) => ({ ...prev, question: value }))}
                                 placeholder="Describe the question or problem you were asked. Include all relevant details..."
@@ -271,7 +273,7 @@ const AddQuestion = () => {
                         <div className="form-group">
                             <label className="form-label">Suggestions (Optional)</label>
                             <RichTextEditor
-                                questionCode
+                                syntax={syntax}
                                 value={formData.suggestions}
                                 onChange={(value) => setFormData((prev) => ({ ...prev, suggestions: value }))}
                                 placeholder="Any tips, approach you used, or advice for others attempting this question..."

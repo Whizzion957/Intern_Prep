@@ -1,3 +1,4 @@
+const { questionPreview } = require('../services/questionPreview');
 const { validateLinks, ownedFilter, ownedSubmissions } = require('../services/assessments');
 const { experienceFields, reportMissingRoles } = require('../services/placementExperience');
 const Question = require('../models/Question');
@@ -70,109 +71,58 @@ const getQuestions = async (req, res) => {
             query.year = parseInt(year);
         }
 
-        // Build the aggregation pipeline
-        const pipeline = [
-            { $match: query },
-            {
-                $lookup: {
-                    from: 'companies',
-                    localField: 'company',
-                    foreignField: '_id',
-                    as: 'company',
-                },
-            },
-            { $unwind: '$company' },
-            // Lookup current owner info
-            {
-                $lookup: {
-                    from: 'users',
-                    localField: 'submittedBy',
-                    foreignField: '_id',
-                    as: 'owner',
-                },
-            },
-            {
-                $addFields: {
-                    owner: { $arrayElemAt: ['$owner', 0] }
-                }
-            },
-        ];
-
-        // Add search across joined fields if search term provided
+        // Preserve the old company unwind (orphaned questions are excluded).
+        // Resolve matching IDs once instead of joining every company and user twice.
+        const regex = { $regex: search, $options: 'i' };
+        const [companyIds, matchingCompanies, matchingAuthors, matchingEnrollments] = await Promise.all([
+            Company.distinct('_id', query.company ? { _id: query.company } : {}),
+            search ? Company.distinct('_id', { name: regex }) : [],
+            search ? User.distinct('_id', { fullName: regex }) : [],
+            search ? User.distinct('_id', { enrollmentNumber: regex }) : [],
+        ]);
+        query.company = { $in: companyIds };
         if (search) {
-            const searchRegex = { $regex: search, $options: 'i' };
-
-            pipeline.push({
-                $match: {
-                    $or: [
-                        { 'company.name': searchRegex },
-                        { 'owner.fullName': searchRegex },
-                        { question: searchRegex },
-                        { 'assessment.label': searchRegex },
-                        { 'assessment.items.body': searchRegex },
-                        { 'placement.rounds.question': searchRegex },
-                        { 'placement.rounds.stage': searchRegex },
-                        { 'placement.roles.name': searchRegex },
-                        { suggestions: searchRegex },
-                        { 'owner.enrollmentNumber': searchRegex },
-                    ],
-                },
-            });
-
-            // Add priority score for sorting
-            pipeline.push({
-                $addFields: {
-                    searchPriority: {
-                        $switch: {
-                            branches: [
-                                {
-                                    case: { $regexMatch: { input: '$company.name', regex: search, options: 'i' } },
-                                    then: 1
-                                },
-                                {
-                                    case: { $regexMatch: { input: { $ifNull: ['$owner.fullName', ''] }, regex: search, options: 'i' } },
-                                    then: 2
-                                },
-                                {
-                                    case: {
-                                        $or: [
-                                            { $regexMatch: { input: { $ifNull: ['$question', ''] }, regex: search, options: 'i' } },
-                                            { $regexMatch: { input: { $ifNull: ['$suggestions', ''] }, regex: search, options: 'i' } }
-                                        ]
-                                    },
-                                    then: 3
-                                },
-                            ],
-                            default: 5
-                        }
-                    }
-                }
-            });
-
-            const sortField = sortBy === 'company' ? 'company.name' : sortBy;
-            pipeline.push({
-                $sort: {
-                    searchPriority: 1,
-                    [sortField]: sortOrder === 'asc' ? 1 : -1
-                }
-            });
-        } else {
-            const sortOptions = {};
-            const sortField = sortBy === 'company' ? 'company.name' : sortBy;
-            sortOptions[sortField] = sortOrder === 'asc' ? 1 : -1;
-            pipeline.push({ $sort: sortOptions });
+            query.$and = [{ $or: [
+                { company: { $in: matchingCompanies } },
+                { submittedBy: { $in: [...matchingAuthors, ...matchingEnrollments] } },
+                { question: regex }, { suggestions: regex }, { 'assessment.label': regex },
+                { 'assessment.items.body': regex }, { 'placement.rounds.question': regex },
+                { 'placement.rounds.stage': regex }, { 'placement.roles.name': regex },
+            ] }];
         }
 
-        // Count total documents
-        const countPipeline = [...pipeline, { $count: 'total' }];
-        const countResult = await Question.aggregate(countPipeline);
-        const total = countResult[0]?.total || 0;
+        const pipeline = [{ $match: query }];
+        if (search) {
+            const matches = field => ({ $regexMatch: { input: { $ifNull: [field, ''] }, regex: { $literal: search }, options: 'i' } });
+            pipeline.push({ $set: { searchPriority: { $switch: {
+                branches: [
+                    { case: { $in: ['$company', matchingCompanies] }, then: 1 },
+                    { case: { $in: ['$submittedBy', matchingAuthors] }, then: 2 },
+                    { case: { $or: [matches('$question'), matches('$suggestions')] }, then: 3 },
+                ],
+                default: 5,
+            } } } });
+        }
+        const joinCompany = [
+            { $lookup: { from: 'companies', localField: 'company', foreignField: '_id',
+                pipeline: [{ $project: { name: 1, logo: 1 } }], as: 'company' } },
+            { $unwind: '$company' },
+        ];
+        const byCompany = sortBy === 'company';
+        if (byCompany) pipeline.push(...joinCompany);
+        pipeline.push(
+            { $sort: { ...(search && { searchPriority: 1 }), [byCompany ? 'company.name' : sortBy]: sortOrder === 'asc' ? 1 : -1 } },
+            { $skip: (parseInt(page) - 1) * parseInt(limit) },
+            { $limit: parseInt(limit) },
+        );
+        if (!byCompany) pipeline.push(...joinCompany);
+        pipeline.push(
+            { $lookup: { from: 'users', localField: 'submittedBy', foreignField: '_id',
+                pipeline: [{ $project: { fullName: 1, enrollmentNumber: 1 } }], as: 'owner' } },
+            { $set: { owner: { $arrayElemAt: ['$owner', 0] } } },
+        );
 
-        // Pagination
-        const skip = (parseInt(page) - 1) * parseInt(limit);
-        pipeline.push({ $skip: skip });
-        pipeline.push({ $limit: parseInt(limit) });
-
+        const compact = req.query.view === 'preview';
         // Project fields
         pipeline.push({
             $project: {
@@ -182,8 +132,9 @@ const getQuestions = async (req, res) => {
                 otherType: 1,
                 month: 1,
                 year: 1,
-                question: { $ifNull: ['$question', { $arrayElemAt: ['$assessment.items.body', 0] },
-                    { $arrayElemAt: ['$placement.rounds.question', 0] }] },
+                ...(compact && { previewText: 1 }),
+                question: { $ifNull: [ ...(compact ? ['$previewText'] : []), '$question',
+                    { $arrayElemAt: ['$assessment.items.body', 0] }, { $arrayElemAt: ['$placement.rounds.question', 0] }] },
                 'assessment.label': 1,
                 'assessment.duration': 1,
                 itemCount: { $size: { $ifNull: ['$assessment.items', []] } },
@@ -192,7 +143,7 @@ const getQuestions = async (req, res) => {
                 'placement.rounds.type': 1,
                 'placement.rounds.stage': 1,
                 'placement.rounds.assessmentId': 1,
-                suggestions: 1,
+                ...(!compact && { suggestions: 1 }),
                 questionNumber: 1,
                 submittedBy: 1,
                 createdAt: 1,
@@ -205,7 +156,15 @@ const getQuestions = async (req, res) => {
             },
         });
 
-        const questions = await Question.aggregate(pipeline);
+        const [questions, total] = await Promise.all([
+            Question.aggregate(pipeline), Question.collection.countDocuments(query),
+        ]);
+        if (compact) {
+            for (const row of questions) {
+                row.previewText ??= questionPreview(row);
+                delete row.question;
+            }
+        }
 
         res.json({
             questions,
@@ -428,11 +387,7 @@ const markVisited = async (req, res) => {
         }
 
         // Add to visited list if not already there (using $addToSet for efficiency)
-        await User.findByIdAndUpdate(
-            userId,
-            { $addToSet: { visitedQuestions: questionId } },
-            { new: true }
-        );
+        await User.updateOne({ _id: userId }, { $addToSet: { visitedQuestions: questionId } });
 
         res.json({ success: true });
     } catch (error) {
@@ -446,8 +401,7 @@ const markVisited = async (req, res) => {
 // @access  Private
 const getVisitedQuestions = async (req, res) => {
     try {
-        const user = await User.findById(req.user._id).select('visitedQuestions');
-        res.json(user?.visitedQuestions || []);
+        res.json(req.user.visitedQuestions || []);
     } catch (error) {
         console.error('Get visited questions error:', error);
         res.status(500).json({ message: 'Server error' });

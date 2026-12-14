@@ -114,8 +114,7 @@ const googleLogin = async (req, res) => {
 const getMe = async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-        const user = await User.findById(req.user._id).select('-__v');
-        res.json(user);
+        res.json(req.user);
     } catch (error) {
         console.error('Get me error:', error);
         res.status(500).json({ message: 'Server error' });

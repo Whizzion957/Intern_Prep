@@ -1,3 +1,4 @@
+const { previewText } = require('../services/questionPreview');
 const router = require('express').Router();
 const { isObjectIdOrHexString } = require('mongoose');
 const { protect, admin } = require('../middleware/auth');
@@ -128,7 +129,8 @@ router.patch('/:id/items/:item', async (req, res) => {
         _id: req.params.id,
         'assessment.items': { $elemMatch: { _id: item._id, author: item.author } },
         $nor: [{ 'assessment.items': { $elemMatch: { _id: { $ne: item._id }, digest: value.digest } } }],
-    }, { $set: { 'assessment.items.$[edit].body': value.body, 'assessment.items.$[edit].digest': value.digest } },
+    }, { $set: { 'assessment.items.$[edit].body': value.body, 'assessment.items.$[edit].digest': value.digest,
+        ...(req.assessment.assessment.items[0]._id.equals(item._id) && { previewText: previewText(value.body) }) } },
     { arrayFilters: [{ 'edit._id': item._id }] });
     if (!result.matchedCount) return res.status(409).json({ message: 'Duplicate question or ownership changed. Refresh and retry.' });
     res.sendStatus(204);

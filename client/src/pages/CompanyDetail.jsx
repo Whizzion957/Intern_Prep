@@ -1,10 +1,9 @@
 import ReportButton from '../components/ReportButton';
-import { useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { groups, summarizeBranches } from '../utils/placements';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../context';
-import { RichTextEditor } from '../components';
 import Link from '../components/TrackLink';
 import { companyAPI, companyTipAPI } from '../services/api';
 import { sanitizeHTML } from '../utils/sanitize';
@@ -13,6 +12,15 @@ import './CompanyDetail.css';
 import PlacementCatalogue from '../components/PlacementCatalogue';
 import BranchPreset from '../components/BranchPreset';
 import CompanyLogo from '../components/CompanyLogo';
+
+const Editor = lazy(() => import('../components/RichTextEditor'));
+
+function RichTextEditor(props) {
+    const height = 'calc(' + (props.minHeight || '150px') + ' + 42px)';
+    return <Suspense fallback={<div className="skeleton" style={{ height }} />}>
+        <Editor {...props} />
+    </Suspense>;
+}
 
 const PLACEMENT_FIELDS = {
     recruitment: { label: 'Recruitment details', placeholder: 'Full-time hiring process, roles, or eligibility' },
@@ -42,47 +50,27 @@ function PlacementNotes({ notes }) {
 const CompanyDetail = () => {
     const { id } = useParams();
     const queryClient = useQueryClient();
-    const refreshCatalogue = () => queryClient.invalidateQueries({ queryKey: ['company-catalogue'] });
     const placementFirst = getTrack(useLocation()) === 'placement';
     const { user, isAdmin } = useAuth();
     const { data: branches, isError: branchError, refetch: retryBranches } = useQuery({
         queryKey: ['company-branches'],
         queryFn: async () => (await companyAPI.getBranches()).data,
     });
-    const [company, setCompany] = useState(null);
-    const [tips, setTips] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const { data: company, isPending: loading } = useQuery({
+        queryKey: ['company', id],
+        queryFn: async ({ signal }) => (await companyAPI.getById(id, signal)).data,
+    });
+    const setCompany = update => queryClient.setQueryData(['company', id], update);
+    const { data: tips = [], refetch: loadTips } = useQuery({
+        queryKey: ['tips', id],
+        queryFn: async () => (await companyTipAPI.getTips(id)).data,
+    });
     const [showEditModal, setShowEditModal] = useState(false);
     const [newTip, setNewTip] = useState('');
     const [replyingTo, setReplyingTo] = useState(null);
     const [replyContent, setReplyContent] = useState('');
     const [editingTip, setEditingTip] = useState(null);
     const [editContent, setEditContent] = useState('');
-
-    const loadCompany = useCallback(async () => {
-        try {
-            const { data } = await companyAPI.getById(id);
-            setCompany(data);
-        } catch (error) {
-            console.error('Failed to load company:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [id]);
-
-    const loadTips = useCallback(async () => {
-        try {
-            const { data } = await companyTipAPI.getTips(id);
-            setTips(data);
-        } catch (error) {
-            console.error('Failed to load tips:', error);
-        }
-    }, [id]);
-
-    useEffect(() => {
-        loadCompany();
-        loadTips();
-    }, [loadCompany, loadTips]);
 
     const handleSubmitTip = async (e) => {
         e.preventDefault();
@@ -296,7 +284,6 @@ const CompanyDetail = () => {
                 branches={branches || (branchError ? false : null)} retryBranches={retryBranches}
                 onChange={placementRoles => {
                     setCompany(current => ({ ...current, placementRoles }));
-                    refreshCatalogue();
                 }} />
             {!company.placementRoles?.length && <PlacementNotes notes={company.placementNotes} />}
         </>
@@ -455,8 +442,6 @@ const CompanyDetail = () => {
                     company={company}
                     onClose={() => setShowEditModal(false)}
                     onSave={() => {
-                        refreshCatalogue();
-                        loadCompany();
                         setShowEditModal(false);
                     }}
                 />

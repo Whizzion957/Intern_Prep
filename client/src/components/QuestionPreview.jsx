@@ -10,6 +10,8 @@ export function QuestionLogo({ company }) {
                 <img
                     className={company.name?.trim().toLowerCase() === 'microsoft' ? 'question-logo-microsoft' : undefined}
                     src={company.logo}
+                    decoding="async"
+                    loading="lazy"
                     alt=""
                 />
             ) : initials || '?'}
@@ -19,49 +21,82 @@ export function QuestionLogo({ company }) {
 
 const MAX_WORDS = 24;
 
-export function QuestionPreview({ html }) {
-    const text = useMemo(() => questionPreviewText(html) || 'Open question', [html]);
+// Group layout reads across cards so each binary-search step needs one layout pass.
+const pending = new Map();
+function measure() {
+    const cards = [...pending.values()];
+    pending.clear();
+    for (const card of cards) {
+        const style = getComputedStyle(card.el);
+        card.height = parseFloat(style.lineHeight) * 2 + 1;
+        card.width = card.el.getBoundingClientRect().width;
+        card.key = [card.width, style.font, style.lineHeight, style.letterSpacing].join('|');
+    }
+    let active = [];
+    for (const card of cards) {
+        const cached = card.sizes.get(card.key);
+        card.el.classList.toggle('question-preview-long-token', cached?.long === true);
+        card.el.textContent = cached?.text ?? card.initial;
+        if (!cached) active.push(card);
+    }
+    while (active.length) {
+        for (const card of active) card.fits = card.el.scrollHeight <= card.height;
+        const next = [];
+        for (const card of active) {
+            if (card.fits) card.low = card.mid;
+            else card.high = card.mid;
+            if (card.high - card.low > 1) {
+                card.mid = Math.floor((card.low + card.high) / 2);
+                card.el.textContent = card.excerpt(card.mid);
+                next.push(card);
+            } else {
+                const full = card.low === card.count && card.fits;
+                const text = full ? card.initial : card.excerpt(card.low);
+                const long = !full && card.low === 1;
+                card.el.textContent = text;
+                card.el.classList.toggle('question-preview-long-token', long);
+                if (card.sizes.size >= 4) card.sizes.clear();
+                card.sizes.set(card.key, { text, long });
+            }
+        }
+        active = next;
+    }
+}
+
+export function QuestionPreview({ html, preview }) {
+    const text = useMemo(() => (preview ?? questionPreviewText(html)) || 'Open question', [html, preview]);
     const ref = useRef(null);
 
     useLayoutEffect(() => {
         const el = ref.current;
-        // Fit whole words to the actual font and available width, including the ellipsis.
         const words = text.split(' ', MAX_WORDS + 1);
-        function fit() {
-            const height = parseFloat(getComputedStyle(el).lineHeight) * 2 + 1;
-            const excerpt = count => words.slice(0, count).join(' ') + '…';
-            el.classList.remove('question-preview-long-token');
-            el.textContent = words.length <= MAX_WORDS ? text : excerpt(MAX_WORDS);
-            if (el.scrollHeight <= height) return;
-
-            let low = 1;
-            let high = Math.min(words.length, MAX_WORDS);
-            while (low + 1 < high) {
-                const mid = Math.floor((low + high) / 2);
-                el.textContent = excerpt(mid);
-                if (el.scrollHeight <= height) low = mid;
-                else high = mid;
-            }
-            el.textContent = excerpt(low);
-            if (low === 1) el.classList.add('question-preview-long-token');
+        const count = Math.min(words.length, MAX_WORDS);
+        const excerpt = length => words.slice(0, length).join(' ') + '\u2026';
+        const sizes = new Map();
+        const card = { el, sizes, count, excerpt, initial: words.length > count ? excerpt(count) : text };
+        function schedule() {
+            if (!pending.size) queueMicrotask(measure);
+            Object.assign(card, { low: 1, mid: count, high: count });
+            pending.set(el, card);
         }
-
-        let width;
+        function fontChanged() {
+            sizes.clear();
+            schedule();
+        }
+        schedule();
         let frame;
-        fit();
         const observer = new ResizeObserver(([entry]) => {
-            if (width === entry.contentRect.width) return;
-            width = entry.contentRect.width;
-            // Changing the preview height inside the observer can trigger another resize.
+            if (card.width === entry.contentRect.width) return;
             cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(fit);
+            frame = requestAnimationFrame(schedule);
         });
         observer.observe(el);
-        document.fonts.addEventListener('loadingdone', fit);
+        document.fonts.addEventListener('loadingdone', fontChanged);
         return () => {
+            pending.delete(el);
             cancelAnimationFrame(frame);
             observer.disconnect();
-            document.fonts.removeEventListener('loadingdone', fit);
+            document.fonts.removeEventListener('loadingdone', fontChanged);
         };
     }, [text]);
 

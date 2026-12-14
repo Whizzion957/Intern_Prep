@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useSearchDelay } from '../utils/useSearchDelay';
+import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Link from '../components/TrackLink';
 import { useAuth } from '../context';
@@ -39,7 +41,7 @@ const ResourceCard = ({ resource, onDelete, showActions }) => {
                 <div className="resource-meta">
                     <div className="resource-avatar">
                         {resource.submittedBy?.displayPicture ? (
-                            <img src={resource.submittedBy.displayPicture} alt={resource.submittedBy?.fullName} />
+                            <img loading="lazy" decoding="async" src={resource.submittedBy.displayPicture} alt={resource.submittedBy?.fullName} />
                         ) : (
                             <span>{getInitials(resource.submittedBy?.fullName)}</span>
                         )}
@@ -86,13 +88,10 @@ const ResourceCard = ({ resource, onDelete, showActions }) => {
 const Resources = () => {
     const { user, isAdmin, isSuperAdmin } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
-    const [resources, setResources] = useState([]);
-    const [categories, setCategories] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [pagination, setPagination] = useState({
-        page: parseInt(searchParams.get('page')) || 1,
-        pages: 1,
-        total: 0
+    const [page, setPage] = useState(() => parseInt(searchParams.get('page')) || 1);
+    const { data: categories = [] } = useQuery({
+        queryKey: ['resources', 'categories'],
+        queryFn: async () => (await resourceAPI.getCategories()).data,
     });
 
     const [filters, setFilters] = useState({
@@ -102,9 +101,17 @@ const Resources = () => {
         sortOrder: searchParams.get('sortOrder') || 'desc',
     });
 
-    useEffect(() => {
-        loadCategories();
-    }, []);
+    const search = useSearchDelay(filters.search);
+    const params = { ...filters, page, limit: 12 };
+    if (!params.search) delete params.search;
+    if (!params.category) delete params.category;
+    const { data, isPending: loading } = useQuery({
+        queryKey: ['resources', 'list', user._id, params],
+        queryFn: async ({ signal }) => (await resourceAPI.getAll(params, signal)).data,
+        enabled: search === filters.search,
+    });
+    const resources = data?.resources || [];
+    const pagination = data?.pagination || { page, pages: 1, total: 0 };
 
     useEffect(() => {
         const params = new URLSearchParams(searchParams);
@@ -117,51 +124,15 @@ const Resources = () => {
         if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
     }, [filters, pagination.page, searchParams, setSearchParams]);
 
-    const loadCategories = async () => {
-        try {
-            const { data } = await resourceAPI.getCategories();
-            setCategories(data);
-        } catch (error) {
-            console.error('Failed to load categories:', error);
-        }
-    };
-
-    const loadResources = useCallback(async () => {
-        setLoading(true);
-        try {
-            const params = {
-                ...filters,
-                page: pagination.page,
-                limit: 12,
-            };
-
-            Object.keys(params).forEach(key => {
-                if (!params[key]) delete params[key];
-            });
-
-            const { data } = await resourceAPI.getAll(params);
-            setResources(data.resources);
-            setPagination(data.pagination);
-        } catch (error) {
-            console.error('Failed to load resources:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [filters, pagination.page]);
-
-    useEffect(() => {
-        loadResources();
-    }, [loadResources]);
-
     const handleSearch = (e) => {
         const value = e.target.value;
         setFilters((prev) => ({ ...prev, search: value }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
+        setPage(1);
     };
 
     const handleFilterChange = (key, value) => {
         setFilters((prev) => ({ ...prev, [key]: value }));
-        setPagination((prev) => ({ ...prev, page: 1 }));
+        setPage(1);
     };
 
     const clearFilters = () => {
@@ -171,7 +142,7 @@ const Resources = () => {
             sortBy: 'createdAt',
             sortOrder: 'desc',
         });
-        setPagination((prev) => ({ ...prev, page: 1 }));
+        setPage(1);
     };
 
     const handleDelete = async (resource) => {
@@ -179,7 +150,6 @@ const Resources = () => {
 
         try {
             await resourceAPI.delete(resource._id);
-            loadResources();
         } catch (error) {
             console.error('Failed to delete:', error);
             alert('Failed to delete resource');
@@ -324,7 +294,7 @@ const Resources = () => {
                             <button
                                 className="btn btn-outline btn-sm"
                                 disabled={pagination.page === 1}
-                                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
+                                onClick={() => setPage(page - 1)}
                             >
                                 Previous
                             </button>
@@ -334,7 +304,7 @@ const Resources = () => {
                             <button
                                 className="btn btn-outline btn-sm"
                                 disabled={pagination.page === pagination.pages}
-                                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
+                                onClick={() => setPage(page + 1)}
                             >
                                 Next
                             </button>

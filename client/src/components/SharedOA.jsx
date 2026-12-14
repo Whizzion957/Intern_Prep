@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context';
 import { assessmentAPI } from '../services/api';
 import { roleNames } from '../utils/experience';
 import { seasonLabel } from '../utils/placements';
 import QuestionText from './QuestionText';
-import RichTextEditor from './RichTextEditor';
+import QuestionEditor from './QuestionEditor';
 import './SharedOA.css';
 
+
+
 function useAction() {
-    const client = useQueryClient();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     async function run(action, done) {
@@ -19,9 +20,6 @@ function useAction() {
         setBusy(true);
         try {
             const result = await action();
-            for (const key of ['assessments', 'questions', 'placement-filters', 'dashboard-question-summary', 'reports']) {
-                client.invalidateQueries({ queryKey: [key] });
-            }
             done?.(result);
         } catch (err) {
             setError(err.response?.data?.message || 'The change could not be saved. Please try again.');
@@ -101,7 +99,7 @@ function Contribution({ label, initial = '', onSave, transfer = false }) {
     return <div className="oa-editor">
         <strong>{label}</strong>
         {transfer ? <input className="form-input" placeholder="Enrollment number or email" value={body} onChange={e => setBody(e.target.value)} />
-            : <RichTextEditor questionCode value={body} onChange={setBody} placeholder="Enter your contribution" />}
+            : <QuestionEditor value={body} onChange={setBody} placeholder="Enter your contribution" />}
         {!initial && !transfer && <small>Published immediately under {user.fullName}.</small>}
         {error}
         <div className="oa-actions">
@@ -226,7 +224,7 @@ export function AssessmentPicker({ company, season, student, roles, round, updat
                     value={round.duration || ''} onChange={e => update({ duration: e.target.value })} /></label>
             </div>
             <strong>First question</strong>
-            <RichTextEditor questionCode value={round.question || ''} onChange={question => update({ question })} placeholder="Enter one question here" />
+            <QuestionEditor value={round.question || ''} onChange={question => update({ question })} placeholder="Enter one question here" />
             <small>Published under {(student || user).fullName}. You can add more questions after publishing.</small>
             {error}
             <button type="button" disabled={busy || !round.label?.trim() || !round.question} className="btn btn-primary" onClick={create}>

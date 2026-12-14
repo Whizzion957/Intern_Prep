@@ -1,5 +1,5 @@
 import ReportButton from '../components/ReportButton';
-import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import Link from '../components/TrackLink';
 import { getTrack, withTrack } from '../utils/tracks';
@@ -13,18 +13,11 @@ const ResourceDetail = () => {
     const navigate = useNavigate();
     const track = getTrack(useLocation());
     const { user, isAdmin, isSuperAdmin } = useAuth();
-    const [resource, setResource] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-
-    useEffect(() => {
-        let active = true;
-        resourceAPI.getById(id)
-            .then(({ data }) => { if (active) { setResource(data); setError(null); } })
-            .catch(err => { if (active) setError(err.response?.data?.message || 'Failed to load resource'); })
-            .finally(() => { if (active) setLoading(false); });
-        return () => { active = false; };
-    }, [id]);
+    const { data: resource, isPending: loading, error } = useQuery({
+        queryKey: ['resources', 'detail', user._id, id],
+        queryFn: async ({ signal }) => (await resourceAPI.getById(id, signal)).data,
+        retry: false,
+    });
 
     const handleDelete = async () => {
         if (!window.confirm('Are you sure you want to delete this resource?')) return;
@@ -53,7 +46,7 @@ const ResourceDetail = () => {
             <div className="resource-detail-page">
                 <div className="error-state">
                     <h2>Oops!</h2>
-                    <p>{error || 'Resource not found'}</p>
+                    <p>{error?.response?.data?.message || 'Resource not found'}</p>
                     <button className="btn btn-primary" onClick={() => navigate(withTrack('/resources', track))}>
                         Back to Resources
                     </button>

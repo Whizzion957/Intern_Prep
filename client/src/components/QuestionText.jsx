@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { sanitizeQuestionBody } from '../utils/sanitize';
-import { languages, syntax } from '../utils/questionCode';
+import { languages } from '../utils/codeLanguages';
 import './RichTextEditor.css';
 import '../pages/QuestionDetail.css';
 import './QuestionCode.css';
@@ -9,6 +9,10 @@ export default function QuestionText({ html, className }) {
     const ref = useRef(null);
     useLayoutEffect(() => {
         const body = sanitizeQuestionBody(html);
+        for (const image of body.querySelectorAll('img')) {
+            image.decoding = 'async';
+            image.loading = 'lazy';
+        }
         for (const pre of body.querySelectorAll('pre')) {
             const language = languages.find(item => item.key === pre.dataset.language) || languages[0];
             // Quill wraps the source in newlines. HTML parsing consumes the opening one.
@@ -36,7 +40,9 @@ export default function QuestionText({ html, className }) {
             block.append(bar, pre);
             pre.textContent = source;
             if (language.key !== 'plain') {
-                pre.innerHTML = syntax.hljs.highlight(source, { language: language.key }).value;
+                import('../utils/questionCode').then(({ syntax }) => {
+                    if (pre.isConnected) pre.innerHTML = syntax.hljs.highlight(source, { language: language.key }).value;
+                }).catch(() => { /* Keep readable plain code while offline. */ });
             }
         }
         ref.current.replaceChildren(...body.childNodes);

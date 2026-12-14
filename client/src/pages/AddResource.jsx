@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getTrack, withTrack } from '../utils/tracks';
-import { RichTextEditor } from '../components';
+import RichTextEditor from '../components/RichTextEditor';
 import { resourceAPI } from '../services/api';
 import './AddResource.css';
 
@@ -10,25 +11,16 @@ const AddResource = () => {
     const track = getTrack(useLocation());
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [categories, setCategories] = useState([]);
+    const { data: categories = [] } = useQuery({
+        queryKey: ['resources', 'categories'],
+        queryFn: async () => (await resourceAPI.getCategories()).data,
+    });
 
     const [formData, setFormData] = useState({
         title: '',
         category: '',
         content: '',
     });
-
-    useEffect(() => {
-        const fetchCategories = async () => {
-            try {
-                const { data } = await resourceAPI.getCategories();
-                setCategories(data);
-            } catch (err) {
-                console.error('Failed to load categories', err);
-            }
-        };
-        fetchCategories();
-    }, []);
 
     const handleChange = (e) => {
         const { name, value } = e.target;

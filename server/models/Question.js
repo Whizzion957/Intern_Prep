@@ -1,3 +1,4 @@
+const { questionPreview } = require('../services/questionPreview');
 const mongoose = require('mongoose');
 const { QUESTION_TRACKS } = require('../services/questionTracks');
 
@@ -28,6 +29,7 @@ const assessmentSchema = new mongoose.Schema({
 
 const questionSchema = new mongoose.Schema(
     {
+        previewText: { type: String, select: false },
         submittedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
@@ -127,6 +129,12 @@ questionSchema.index({ company: 1, year: 1, 'assessment.slug': 1 }, {
     unique: true, partialFilterExpression: { 'assessment.slug': { $exists: true } },
 });
 questionSchema.index({ 'assessment.items.author': 1 }, { sparse: true });
+
+questionSchema.pre('save', function () {
+    if (this.isNew || this.isModified('question') || this.isModified('placement') || this.isModified('assessment')) {
+        this.previewText = questionPreview(this);
+    }
+});
 
 const Question = mongoose.model('Question', questionSchema);
 

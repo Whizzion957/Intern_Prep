@@ -48,7 +48,7 @@ function TrackDashboard({ track }) {
     const { user } = useAuth();
     const recent = useQuery({
         queryKey: ['dashboard-question-summary', user._id, track],
-        queryFn: async ({ signal }) => (await questionAPI.getAll({ track, limit: 3 }, signal)).data,
+        queryFn: async ({ signal }) => (await questionAPI.getAll({ track, limit: 3, view: 'preview' }, signal)).data,
     });
     const submissions = useQuery({
         queryKey: ['dashboard-submissions', user._id, track],
@@ -97,7 +97,7 @@ function TrackDashboard({ track }) {
                                         </span>{' '}
                                         {question.year != null && <span className="dashboard-recent-year">{question.placement ? seasonLabel(question.placement.season) : question.year}</span>}
                                     </span>
-                                    <QuestionPreview html={question.question} />
+                                    <QuestionPreview preview={question.previewText} html={question.question} />
                                 </TrackLink>
                             </li>
                         ))}

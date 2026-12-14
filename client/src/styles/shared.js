@@ -1,0 +1,19 @@
+// These sheets share global selectors. Preserve their cascade across route changes.
+import '../components/Reports.css';
+import '../components/TrackSwitch.css';
+import '../components/Navbar.css';
+import '../components/QuestionPreview.css';
+import '../components/QuestionCard.css';
+import '../components/CompanySearch.css';
+import '../components/RichTextEditor.css';
+import '../pages/QuestionDetail.css';
+import '../pages/AddQuestion.css';
+import '../pages/ViewQuestions.css';
+import '../pages/MySubmissions.css';
+import '../pages/EditQuestion.css';
+import '../pages/AdminPanel.css';
+import '../pages/CompanyDetail.css';
+import '../pages/ActivityLogs.css';
+import '../pages/Resources.css';
+import '../pages/AddResource.css';
+import './index.css';
