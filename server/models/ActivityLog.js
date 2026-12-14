@@ -37,7 +37,7 @@ const activityLogSchema = new mongoose.Schema({
             // Admin actions
             'USER_ROLE_CHANGE', 'USER_ENROLLMENT_CHANGE', 'ADMIN_ADD_QUESTION', 'ACCESS_RULES_UPDATE',
             // System actions
-            'BACKUP_DAILY', 'BACKUP_MONTHLY', 'SYSTEM_ERROR',
+            'PDF_EXPORT', 'BACKUP_DAILY', 'BACKUP_MONTHLY', 'SYSTEM_ERROR',
         ],
     },
 

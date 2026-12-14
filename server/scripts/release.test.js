@@ -205,6 +205,31 @@ test('release rehearsal with isolated MongoDB and simulated identity providers',
         Array.from({ length: 18 }, () => ({ data: 'x'.repeat(1024 * 1024) })));
     // A stored enrollment is sufficient for the review list, even on legacy accounts.
     await User.updateOne({ _id: user._id }, { role: 'superadmin' });
+    await request('/admin/exports/catalogue', 403, other.token);
+    const selectionList = await request('/admin/exports/catalogue', 200, token);
+    const exportRecord = selectionList.question.find(row => row.assessment);
+    assert.equal(exportRecord.assessment.items[0].body, undefined);
+    const records = ['company', 'question', 'solution'].flatMap(kind =>
+        selectionList[kind].map(row => ({ kind, id: row._id, version: row.updatedAt })));
+    const exportPath = '/admin/exports/content';
+    await request(exportPath, 403, other.token, { records, credits: true });
+    await request(exportPath, 409, token, { records: [{ ...records[0], version: 'old' }], credits: true });
+    const anonymous = await request(exportPath, 200, token, { records, credits: false });
+    assert.equal(anonymous.question.find(row => row.assessment).assessment.items[0].author, undefined);
+    assert.equal(anonymous.solution[0].author, undefined);
+    const credited = await request(exportPath, 200, token, { records, credits: true });
+    assert.ok(credited.question.find(row => row.assessment).assessment.items[0].author.fullName);
+    assert.equal(credited.solution[0].author.email, undefined);
+    const largeResource = selectionList.resource[0];
+    const resources = mongoose.connection.db.collection('resources');
+    const recordId = { _id: new mongoose.Types.ObjectId(largeResource._id) };
+    await resources.updateOne(recordId, { $set: { content: 'x'.repeat(4_100_000) } });
+    const largeRequest = { records: [{ kind: 'resource', id: largeResource._id }], credits: false };
+    const chunk = await request(exportPath, 200, token, largeRequest);
+    const tail = await request(exportPath, 200, token, { ...largeRequest, digest: chunk.digest, offset: chunk.next });
+    const full = Buffer.concat([chunk, tail].map(part => Buffer.from(part.part, 'base64')));
+    assert.equal(JSON.parse(full).resource[0].content.length, 4_100_000);
+    await resources.updateOne(recordId, { $unset: { content: 1 } });
     await User.create({ email: 'legacy@cs.iitr.ac.in', fullName: 'Legacy', branch: 'CS',
         enrollmentNumber: '23000002', googleName: 'Legacy 23000003' });
     const missing = await request('/admin/users?needsReview=true', 200, token);

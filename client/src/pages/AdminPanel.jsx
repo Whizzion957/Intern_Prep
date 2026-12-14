@@ -1,7 +1,7 @@
 import PlacementExperience from '../components/PlacementExperience';
 import QuestionReview from '../components/QuestionReview';
 import { questionPreviewText } from '../utils/sanitize';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context';
 import CompanySearch from '../components/CompanySearch';
@@ -10,6 +10,8 @@ import QuestionDestination from '../components/QuestionDestination';
 import { adminAPI } from '../services/api';
 import { getRememberedTrack, getTrack, TRACKS } from '../utils/tracks';
 import './AdminPanel.css';
+
+const Handbook = lazy(() => import('../handbook/Handbook'));
 
 const USERS_PER_PAGE = 25;
 
@@ -305,8 +307,12 @@ const AdminPanel = () => {
                 >
                     Access Control
                 </button>
+                <button className={`tab ${activeTab === 'export' ? 'active' : ''}`} onClick={() => setActiveTab('export')}>
+                    Export PDF
+                </button>
             </div>
 
+            {isSuperAdmin && activeTab === 'export' && <Suspense fallback={<p>Loading handbook tools…</p>}><Handbook /></Suspense>}
             {/* Access Control Tab */}
             {activeTab === 'access' && <AccessControlPanel />}
 

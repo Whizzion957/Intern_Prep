@@ -11,7 +11,7 @@ const {
 } = require('../controllers/adminController');
 const { protect, superadmin, admin } = require('../middleware/auth');
 
-// All routes require superadmin
+router.use('/exports', protect, superadmin, require('./exportRoutes'));
 router.get('/users', protect, superadmin, getUsers);
 router.put('/users/:id/role', protect, superadmin, updateUserRole);
 router.put('/users/:id/enrollment', protect, superadmin, updateUserEnrollment);

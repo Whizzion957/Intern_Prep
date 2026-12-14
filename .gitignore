@@ -1,4 +1,5 @@
 *.log
+*.[pP][dD][fF]
 .env
 .env.*
 !.env.example
