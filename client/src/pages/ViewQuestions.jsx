@@ -15,6 +15,7 @@ const ViewQuestions = () => {
     const track = getTrack(useLocation());
     const heading = track === 'internship' ? 'Internship questions' : track === 'placement' ? 'Placement questions' : 'All questions';
     const [searchParams, setSearchParams] = useSearchParams();
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const page = Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1);
     const filters = {
         search: searchParams.get('search') || '',
@@ -145,8 +146,9 @@ const ViewQuestions = () => {
 
     const currentYear = new Date().getFullYear();
     const years = Array.from({ length: 10 }, (_, i) => currentYear - i);
-    const hasActiveFilters = filters.role || filters.season || filters.search || filters.type || filters.year || filters.company ||
-        filters.sortBy !== 'createdAt' || filters.sortOrder !== 'desc';
+    const filterCount = [filters.role, filters.season, filters.type, filters.year, filters.company,
+        filters.sortBy !== 'createdAt', filters.sortOrder !== 'desc'].filter(Boolean).length;
+    const hasActiveFilters = filterCount > 0 || filters.search;
     const allParams = new URLSearchParams(searchParams);
     allParams.delete('track');
     allParams.delete('season');
@@ -206,7 +208,18 @@ const ViewQuestions = () => {
             )}
 
             {/* Filters - Always Visible */}
-            <div className="filters-panel">
+            <button type="button" className="btn btn-outline question-filter-toggle"
+                aria-controls="question-filters" aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen(open => !open)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true">
+                    <path d="M3 6h18M6 12h12M9 18h6" />
+                </svg>
+                Filters &amp; sort{filterCount > 0 && ' (' + filterCount + ')'}
+                <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.6" fill="none" aria-hidden="true">
+                    <path d={filtersOpen ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'} />
+                </svg>
+            </button>
+            <div className="filters-panel" id="question-filters" data-open={filtersOpen}>
                 {track === 'placement' && filterError && <p role="alert">
                     Could not load role and season filters. <button className="btn btn-ghost" onClick={() => reloadFilters()}>Retry</button>
                 </p>}

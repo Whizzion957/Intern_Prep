@@ -2,6 +2,7 @@ import { roleNames, roundRoles, roundSummary } from '../utils/experience';
 import { seasonLabel } from '../utils/placements';
 import QuestionText from './QuestionText';
 import { SharedOA, LinkedOA } from './SharedOA';
+import { RoundHeading } from './RoundNavigation';
 import { TRACKS, isTrack } from '../utils/tracks';
 import { questionPreviewText } from '../utils/sanitize';
 
@@ -28,7 +29,7 @@ const monthNames = [
     'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-export default function QuestionBody({ question }) {
+export default function QuestionBody({ question, published = false }) {
     const { placement } = question;
     const hasSuggestions = Boolean(questionPreviewText(question.suggestions) || /<img\b/i.test(question.suggestions));
     return (
@@ -64,8 +65,9 @@ export default function QuestionBody({ question }) {
             {question.assessment ? <SharedOA id={question._id} /> : placement ? <>
                 <div className="experience-role-list">{roleNames(placement.roles)}</div>
                 {placement.rounds.map((round, index) => (
-                    <section className="question-content experience-section" key={index}>
-                        <h2>Round {index + 1} · {round.assessmentId ? 'Shared OA' : round.stage}</h2>
+                    <section className="question-content experience-section" key={index}
+                        id={published ? 'round-' + (index + 1) : undefined} tabIndex={published ? -1 : undefined}>
+                        <RoundHeading round={round} number={index + 1} published={published} />
                         <p>{roundRoles(placement, round)}{round.year && ' · ' + monthNames[round.month - 1] + ' ' + round.year}</p>
                         {round.assessmentId ? <LinkedOA id={round.assessmentId} />
                             : <QuestionText className="question-text" html={round.question} />}
@@ -77,7 +79,7 @@ export default function QuestionBody({ question }) {
             </section>}
 
             {hasSuggestions && (
-                <section className="suggestions-content">
+                <section className="suggestions-content" id={published && placement ? 'suggestions' : undefined} tabIndex={-1}>
                     <h2>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />

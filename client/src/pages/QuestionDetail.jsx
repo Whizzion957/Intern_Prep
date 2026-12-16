@@ -5,6 +5,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context';
 import { questionAPI, adminAPI } from '../services/api';
 import QuestionBody from '../components/QuestionBody';
+import { RoundNavigation } from '../components/RoundNavigation';
 import Link from '../components/TrackLink';
 import { getTrack, withTrack } from '../utils/tracks';
 import './QuestionDetail.css';
@@ -155,9 +156,11 @@ const QuestionDetail = () => {
     const isOwner = user && question.submittedBy &&
         question.submittedBy._id === user._id;
     const canModify = !question.assessment && (isOwner || isAdmin);
+    const rounds = !question.assessment && question.placement?.rounds;
+    const multiple = rounds?.length > 1;
 
     return (
-        <div className="question-detail-page">
+        <div className={multiple ? 'question-detail-page round-layout' : 'question-detail-page'} id="experience-top">
             <div className="breadcrumb">
                 <Link to="/questions">Questions</Link>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -166,12 +169,13 @@ const QuestionDetail = () => {
                 <span>{question.company?.name}</span>
             </div>
 
-            <article className="question-detail">
-                <QuestionBody question={question} />
+            {!!rounds?.length && <RoundNavigation key={id} question={question} />}
+            <article className={rounds?.length ? 'question-detail round-cards' : 'question-detail'}>
+                <QuestionBody question={question} published />
 
                 {/* Owner Section */}
                 {!question.assessment && question.submittedBy && (
-                    <section className="owner-section">
+                    <section className="owner-section" id="contributor" tabIndex={-1}>
                         <h2>
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />

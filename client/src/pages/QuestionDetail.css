@@ -686,6 +686,19 @@
     color: var(--error);
 }
 
+.experience-section > .question-text :is(h1, h2, h3) {
+    display: block;
+    color: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+    margin: 1.25rem 0 0.5rem;
+    line-height: 1.4;
+}
+
+.experience-section > .question-text h1 { font-size: 20px; }
+.experience-section > .question-text h2 { font-size: 18px; }
+.experience-section > .question-text h3 { font-size: 17px; }
+
 @media (max-width: 768px) {
     .question-detail-page {
         padding: 1rem;

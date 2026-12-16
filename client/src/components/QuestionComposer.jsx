@@ -22,7 +22,7 @@ export default function QuestionComposer({ draft, children }) {
                 {children}
             </div>
             {preview && (
-                <article className="question-detail">
+                <article className={draft.placement?.rounds?.length ? 'question-detail round-cards' : 'question-detail'}>
                     <QuestionBody question={draft} />
                 </article>
             )}
